@@ -1,1 +1,1 @@
-GEMINI.md
+See `GEMINI.md`.

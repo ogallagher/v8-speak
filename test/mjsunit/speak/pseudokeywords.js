@@ -52,6 +52,17 @@ funProp();
 `,
   },
   {
+    expected: 2,
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} metaProp() {
+  ${_const} caja = {${_meta}: 2};
+  ${_return} caja.${_meta};
+}
+metaProp();
+`,
+  },
+  {
     expected: 7,
     dialects: ['js-eng', 'js-spa'],
     template: `
@@ -131,6 +142,12 @@ ${_function} evalStrict(${_eval}) {
   "use strict";
   ${_return} ${_eval};
 }
+`,
+  },
+  {
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_import}.${_meta};
 `,
   },
   {
