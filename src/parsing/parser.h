@@ -546,8 +546,12 @@ class V8_EXPORT_PRIVATE Parser : public NON_EXPORTED_BASE(ParserBase<Parser>) {
                        const AstRawString* prefix = nullptr);
 
   // Helper functions for recursive descent.
+  // The canonical spelling of "eval" is an alias of the dialect spelling, see
+  // CanonicalizeIdentifier.
   V8_INLINE bool IsEval(const AstRawString* identifier) const {
-    return IdentifierEqualsDialectName(identifier, PseudoKeywordName::kEval);
+    if (identifier == ast_value_factory()->eval_string()) return true;
+    return scanner()->source_dialect() != SourceDialect::kJsEng &&
+           IdentifierEqualsDialectName(identifier, PseudoKeywordName::kEval);
   }
 
   V8_INLINE bool IsAsync(const AstRawString* identifier) const {
@@ -563,9 +567,10 @@ class V8_EXPORT_PRIVATE Parser : public NON_EXPORTED_BASE(ParserBase<Parser>) {
                                        PseudoKeywordName::kArguments);
   }
 
-  // The dialect spelling of "arguments" is an alias of the canonical name, so
-  // that the arguments object binding is shared with code in other dialects,
-  // such as direct eval code.
+  // The dialect spellings of "arguments" and "eval" are aliases of the
+  // canonical names, so that the arguments object binding is shared with code
+  // in other dialects, such as direct eval code, and so that a dialect eval
+  // call resolves to the eval function and keeps direct eval semantics.
   V8_INLINE const AstRawString* CanonicalizeIdentifier(
       const AstRawString* identifier) const {
     if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng)) {
@@ -574,6 +579,9 @@ class V8_EXPORT_PRIVATE Parser : public NON_EXPORTED_BASE(ParserBase<Parser>) {
     if (IdentifierEqualsDialectName(identifier,
                                     PseudoKeywordName::kArguments)) {
       return ast_value_factory()->arguments_string();
+    }
+    if (IdentifierEqualsDialectName(identifier, PseudoKeywordName::kEval)) {
+      return ast_value_factory()->eval_string();
     }
     return identifier;
   }

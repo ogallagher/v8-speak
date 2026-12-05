@@ -99,6 +99,19 @@ evalDirect();
 `,
   },
   {
+    expected: 'number,undefined',
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} evalDirectIndirect() {
+  ${_var} soloLocal = 1;
+  // Eval code has no dialect comment, so it is parsed as js-eng.
+  ${_return} [${_eval}('typeof soloLocal'),
+          (0, ${_eval})('typeof soloLocal')].join();
+}
+evalDirectIndirect();
+`,
+  },
+  {
     expected: 5,
     dialects: ['js-eng', 'js-spa'],
     template: `

@@ -1183,6 +1183,11 @@ class PreParser : public ParserBase<PreParser> {
       result.string_ = ast_value_factory()->arguments_string();
       return result;
     }
+    if (IdentifierEqualsDialectName(identifier, PseudoKeywordName::kEval)) {
+      PreParserIdentifier result = identifier;
+      result.string_ = ast_value_factory()->eval_string();
+      return result;
+    }
     return identifier;
   }
 

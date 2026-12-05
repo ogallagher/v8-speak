@@ -51,7 +51,8 @@ PreParserIdentifier GetIdentifierHelper(Scanner* scanner,
   if (scanner->literal_contains_escapes()) {
     return PreParserIdentifier::Default();
   }
-  if (AstRawStringEqualsSourceDialectName(string, scanner->source_dialect(),
+  if (string == avf->eval_string() ||
+      AstRawStringEqualsSourceDialectName(string, scanner->source_dialect(),
                                           PseudoKeywordName::kEval)) {
     return PreParserIdentifier::Eval();
   }
