@@ -1725,7 +1725,7 @@ ParserBase<Impl>::ParseAndClassifyIdentifier(Token::Value next) {
   // Updates made here must be reflected on ClassifyPropertyIdentifier.
   DCHECK_EQ(scanner()->current_token(), next);
   if (V8_LIKELY(base::IsInRange(next, Token::IDENTIFIER, Token::ASYNC))) {
-    IdentifierT name = impl()->GetIdentifier();
+    IdentifierT name = impl()->CanonicalizeIdentifier(impl()->GetIdentifier());
     if (V8_UNLIKELY(impl()->IsArguments(name) &&
                     scope()->ShouldBanArguments())) {
       ReportMessage(
@@ -1766,7 +1766,7 @@ typename ParserBase<Impl>::IdentifierT ParserBase<Impl>::ParseIdentifier(
     return impl()->EmptyIdentifierString();
   }
 
-  return impl()->GetIdentifier();
+  return impl()->CanonicalizeIdentifier(impl()->GetIdentifier());
 }
 
 template <typename Impl>

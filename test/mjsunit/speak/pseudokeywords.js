@@ -123,6 +123,123 @@ ${_const} bag = {
 bag.${_constructor_name};
 `,
   },
+  {
+    expected: 3,
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} argsLength() {
+  ${_return} ${_arguments}.length;
+}
+argsLength(1, 2, 3);
+`,
+  },
+  {
+    expected: 5,
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} argsArrow() {
+  ${_return} (() => ${_arguments}[1])();
+}
+argsArrow(4, 5);
+`,
+  },
+  {
+    expected: 6,
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} argsMapped(a) {
+  ${_arguments}[0] = 6;
+  ${_return} a;
+}
+argsMapped(1);
+`,
+  },
+  {
+    expected: 7,
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} argsParam(${_arguments}) {
+  ${_return} ${_arguments};
+}
+argsParam(7);
+`,
+  },
+  {
+    expected: 2,
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_const} caja = {${_arguments}: 2};
+caja.${_arguments};
+`,
+  },
+  // The dialect spelling of arguments aliases the canonical name.
+  {
+    expected: true,
+    dialects: ['js-spa'],
+    template: `
+${_function} canonicalArgs() {
+  ${_return} arguments === ${_arguments} && arguments.length === 1;
+}
+canonicalArgs(1);
+`,
+  },
+  {
+    expected: 2,
+    dialects: ['js-spa'],
+    template: `
+${_function} canonicalEvalArgs() {
+  ${_return} eval('arguments.length');
+}
+canonicalEvalArgs(1, 2);
+`,
+  },
+  {
+    expected: 4,
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} argsShadowedByFunction() {
+  ${_function} ${_arguments}() {
+    ${_return} 4;
+  }
+  ${_return} ${_arguments}();
+}
+argsShadowedByFunction(1);
+`,
+  },
+  {
+    // The shorthand property key keeps the spelling as written.
+    expected: true,
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} argsShorthand() {
+  ${_const} caja = {${_arguments}};
+  ${_return} Object.keys(caja)[0] === '${_arguments}' &&
+      caja.${_arguments}.length === 2;
+}
+argsShorthand(1, 2);
+`,
+  },
+  // Inner functions are preparsed first and fully parsed on their first call.
+  {
+    expected: 11,
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} lazyOuter() {
+  ${_function} lazyInner() {
+    ${_var} total = ${_arguments}.length;
+    ${_for} (${_const} valor ${_of} [1, 2]) total = total + valor;
+    ${_var} x = 1;
+    ${_eval}('x = 5;');
+    ${_return} total + x;
+  }
+  ${_function} Lazy() {
+    ${_this}.ok = ${_new}.${_target} === Lazy;
+  }
+  ${_return} (${_new} Lazy()).ok ? lazyInner(0, 0, 0) : 0;
+}
+lazyOuter();
+`,
+  },
 ]);
 
 assertTemplateSyntaxErrorsForDialects([
@@ -148,6 +265,66 @@ ${_function} evalStrict(${_eval}) {
     dialects: ['js-eng', 'js-spa'],
     template: `
 ${_import}.${_meta};
+`,
+  },
+  {
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_class} ArgsField {
+  x = ${_arguments};
+}
+`,
+  },
+  {
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} lazyStrictOuter() {
+  ${_function} lazyStrictInner() {
+    "use strict";
+    ${_arguments} = 1;
+  }
+}
+`,
+  },
+  {
+    dialects: ['js-spa'],
+    template: `
+${_function} canonicalArgsParam(arguments) {
+  "use strict";
+}
+`,
+  },
+  // Canonical spellings are not accepted in place of js-spa spellings.
+  {
+    dialects: ['js-spa'],
+    template: `
+${_for} (${_const} x of [1]) {}
+`,
+  },
+  {
+    dialects: ['js-spa'],
+    template: `
+${_function} lazyCanonicalOf() {
+  ${_for} (${_const} x of [1]) {}
+}
+`,
+  },
+  {
+    dialects: ['js-spa'],
+    template: `
+${_function} CanonicalTarget() {
+  ${_return} ${_new}.target;
+}
+`,
+  },
+  {
+    dialects: ['js-spa'],
+    template: `
+${_function} lazyCanonicalTargetOuter() {
+  ${_function} CanonicalTarget() {
+    ${_return} ${_new}.target;
+  }
+}
 `,
   },
   {

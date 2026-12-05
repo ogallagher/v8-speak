@@ -554,9 +554,28 @@ class V8_EXPORT_PRIVATE Parser : public NON_EXPORTED_BASE(ParserBase<Parser>) {
     return identifier == ast_value_factory()->async_string();
   }
 
+  // The canonical spelling of "arguments" is an alias of the dialect spelling,
+  // see CanonicalizeIdentifier.
   V8_INLINE bool IsArguments(const AstRawString* identifier) const {
-    return IdentifierEqualsDialectName(identifier,
+    if (identifier == ast_value_factory()->arguments_string()) return true;
+    return scanner()->source_dialect() != SourceDialect::kJsEng &&
+           IdentifierEqualsDialectName(identifier,
                                        PseudoKeywordName::kArguments);
+  }
+
+  // The dialect spelling of "arguments" is an alias of the canonical name, so
+  // that the arguments object binding is shared with code in other dialects,
+  // such as direct eval code.
+  V8_INLINE const AstRawString* CanonicalizeIdentifier(
+      const AstRawString* identifier) const {
+    if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng)) {
+      return identifier;
+    }
+    if (IdentifierEqualsDialectName(identifier,
+                                    PseudoKeywordName::kArguments)) {
+      return ast_value_factory()->arguments_string();
+    }
+    return identifier;
   }
 
   V8_INLINE bool IsEvalOrArguments(const AstRawString* identifier) const {
@@ -830,6 +849,7 @@ class V8_EXPORT_PRIVATE Parser : public NON_EXPORTED_BASE(ParserBase<Parser>) {
   V8_INLINE VariableProxy* ExpressionFromIdentifier(
       const AstRawString* name, int start_position,
       InferName infer = InferName::kYes) {
+    name = CanonicalizeIdentifier(name);
     if (infer == InferName::kYes) {
       fni_.PushVariableName(name);
     }

@@ -1171,6 +1171,21 @@ class PreParser : public ParserBase<PreParser> {
                                                name);
   }
 
+  // See Parser::CanonicalizeIdentifier.
+  V8_INLINE PreParserIdentifier
+  CanonicalizeIdentifier(const PreParserIdentifier& identifier) const {
+    if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng)) {
+      return identifier;
+    }
+    if (IdentifierEqualsDialectName(identifier,
+                                    PseudoKeywordName::kArguments)) {
+      PreParserIdentifier result = identifier;
+      result.string_ = ast_value_factory()->arguments_string();
+      return result;
+    }
+    return identifier;
+  }
+
   V8_INLINE PreParserStatement DeclareFunction(
       const PreParserIdentifier& variable_name,
       const PreParserExpression& function, VariableMode mode, VariableKind kind,
@@ -1589,8 +1604,9 @@ class PreParser : public ParserBase<PreParser> {
   }
 
   PreParserExpression ExpressionFromIdentifier(
-      const PreParserIdentifier& name, int start_position,
+      const PreParserIdentifier& identifier, int start_position,
       InferName infer = InferName::kYes) {
+    PreParserIdentifier name = CanonicalizeIdentifier(identifier);
     expression_scope()->NewVariable(name.string_, start_position);
     return PreParserExpression::FromIdentifier(name);
   }
