@@ -7,10 +7,16 @@
 
 #include "src/parsing/scanner.h"
 
+#include <string>
+
+#include "src/ast/ast-value-factory.h"
 #include "src/handles/handles-inl.h"
+#include "src/numbers/hash-seed-inl.h"
 #include "src/objects/objects-inl.h"
 #include "src/parsing/parse-info.h"
 #include "src/parsing/scanner-character-streams.h"
+#include "src/parsing/source-dialect-names.h"
+#include "src/zone/zone.h"
 #include "test/unittests/test-utils.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -108,6 +114,48 @@ TEST_F(ScannerTest, AllThePushbacks) {
     }
     CHECK_TOK(Token::EOS, scanner->Next());
   }
+}
+
+TEST_F(ScannerTest, DialectSpellingMatchesScannedIdentifier) {
+  Zone zone(i_isolate()->allocator(), ZONE_NAME);
+  AstValueFactory ast_value_factory(&zone, i_isolate()->ast_string_constants(),
+                                    HashSeed(i_isolate()));
+  struct {
+    const char* utf8;
+    std::u16string utf16;
+  } cases[] = {
+      // ASCII.
+      {"argumentos", u"argumentos"},
+      // Latin-1, which the scanner keeps one-byte.
+      {"funci\xC3\xB3n", u"funci\u00F3n"},
+      // Outside Latin-1, which the scanner makes two-byte.
+      {"\xEA\xB3\x84\xEC\x82\xB0", u"\uACC4\uC0B0"},
+  };
+  for (const auto& test_case : cases) {
+    const AstRawString* spelling = SourceDialectNames::InternalizeSpelling(
+        &ast_value_factory, test_case.utf8);
+    auto stream = ScannerStream::ForTesting(
+        reinterpret_cast<const uint16_t*>(test_case.utf16.data()),
+        test_case.utf16.size());
+    Scanner scanner(stream.get(),
+                    UnoptimizedCompileFlags::ForTest(i_isolate()));
+    scanner.Initialize();
+    CHECK_TOK(Token::IDENTIFIER, scanner.Next());
+    EXPECT_EQ(spelling, scanner.CurrentSymbol(&ast_value_factory));
+    EXPECT_TRUE(scanner.CurrentLiteralEquals(spelling));
+  }
+
+  // A literal with different characters does not match.
+  const AstRawString* spelling = SourceDialectNames::InternalizeSpelling(
+      &ast_value_factory, "\xEA\xB3\x84\xEC\x82\xB0");
+  std::u16string other = u"\uACC4\uACC4";
+  auto stream = ScannerStream::ForTesting(
+      reinterpret_cast<const uint16_t*>(other.data()), other.size());
+  Scanner scanner(stream.get(), UnoptimizedCompileFlags::ForTest(i_isolate()));
+  scanner.Initialize();
+  CHECK_TOK(Token::IDENTIFIER, scanner.Next());
+  EXPECT_NE(spelling, scanner.CurrentSymbol(&ast_value_factory));
+  EXPECT_FALSE(scanner.CurrentLiteralEquals(spelling));
 }
 
 }  // namespace internal

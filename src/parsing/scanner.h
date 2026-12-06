@@ -375,16 +375,10 @@ class V8_EXPORT_PRIVATE Scanner {
     return current.length() == N - 1 && strncmp(s, chars, N - 1) == 0;
   }
 
-  // Like above, for strings whose length is not known at compile time.
-  bool CurrentLiteralEquals(base::Vector<const char> s) {
-    DCHECK(current().CanAccessLiteral());
-    if (!is_literal_one_byte()) return false;
-
-    base::Vector<const uint8_t> current = literal_one_byte_string();
-    const char* chars = reinterpret_cast<const char*>(current.begin());
-    return current.length() == s.length() &&
-           strncmp(s.begin(), chars, s.length()) == 0;
-  }
+  // Returns whether the current literal has the same characters as |s|,
+  // without internalizing the literal. One-byte and two-byte literals are
+  // supported.
+  bool CurrentLiteralEquals(const AstRawString* s) const;
 
   // Returns the location of the last seen octal literal.
   Location octal_position() const { return octal_pos_; }

@@ -288,6 +288,17 @@ void Scanner::TryToParseSourceURLComment() {
   }
 }
 
+bool Scanner::CurrentLiteralEquals(const AstRawString* s) const {
+  DCHECK(current().CanAccessLiteral());
+  if (is_literal_one_byte() != s->is_one_byte()) return false;
+  base::Vector<const uint8_t> bytes =
+      is_literal_one_byte()
+          ? literal_one_byte_string()
+          : base::Vector<const uint8_t>::cast(literal_two_byte_string());
+  return bytes.length() == s->byte_length() &&
+         memcmp(bytes.begin(), s->raw_data(), bytes.length()) == 0;
+}
+
 bool Scanner::TrySetSourceDialect(base::Vector<const uint8_t> value_literal) {
   if (saw_non_comment_token_ || found_source_dialect_comment_) {
     ReportScannerError(source_pos(), MessageTemplate::kInvalidOrUnexpectedToken);

@@ -6,11 +6,15 @@
 #define V8_PARSING_SOURCE_DIALECT_NAMES_H_
 
 #include <array>
+#include <cstring>
+#include <vector>
 
 #include "src/ast/ast-value-factory.h"
 #include "src/base/logging.h"
+#include "src/base/vector.h"
 #include "src/parsing/pseudokeywords-gen.h"
 #include "src/parsing/source-dialect.h"
+#include "src/strings/unicode-decoder.h"
 
 namespace v8 {
 namespace internal {
@@ -31,16 +35,31 @@ class SourceDialectNames {
     }
     const AstRawString*& string = strings_[static_cast<size_t>(name)];
     if (V8_UNLIKELY(string == nullptr)) {
-      const char* spelling = SourceDialectNameSpelling(source_dialect, name);
-#ifdef DEBUG
-      for (const char* c = spelling; *c != '\0'; ++c) {
-        // Non-ASCII spellings would need two-byte internalization.
-        DCHECK_EQ(0, *c & 0x80);
-      }
-#endif
-      string = ast_value_factory->GetOneByteString(spelling);
+      string = InternalizeSpelling(
+          ast_value_factory, SourceDialectNameSpelling(source_dialect, name));
     }
     return string;
+  }
+
+  // Internalizes the UTF-8 |spelling| in the representation that the scanner
+  // gives identifiers: one-byte when every character is Latin-1, otherwise
+  // two-byte. Strings with equal characters but different representations
+  // are not equal AstRawStrings.
+  static const AstRawString* InternalizeSpelling(
+      AstValueFactory* ast_value_factory, const char* spelling) {
+    base::Vector<const uint8_t> utf8(
+        reinterpret_cast<const uint8_t*>(spelling), strlen(spelling));
+    Utf8Decoder decoder(utf8);
+    if (decoder.is_one_byte()) {
+      std::vector<uint8_t> latin1(decoder.utf16_length());
+      decoder.Decode(latin1.data(), utf8);
+      return ast_value_factory->GetOneByteString(
+          base::VectorOf(latin1.data(), latin1.size()));
+    }
+    std::vector<uint16_t> utf16(decoder.utf16_length());
+    decoder.Decode(utf16.data(), utf8);
+    return ast_value_factory->GetTwoByteString(
+        base::VectorOf(utf16.data(), utf16.size()));
   }
 
   bool Equals(const AstRawString* identifier,

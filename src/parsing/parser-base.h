@@ -2706,9 +2706,8 @@ ParserBase<Impl>::ParseObjectPropertyDefinition(ParsePropertyInfo* prop_info,
       // does not internalize for property names.
       bool is_dialect_proto =
           !prop_info->is_computed_name &&
-          scanner()->CurrentLiteralEquals(base::CStrVector(
-              SourceDialectNameSpelling(scanner()->source_dialect(),
-                                        PseudoKeywordName::kProto)));
+          scanner()->CurrentLiteralEquals(
+              DialectNameString(PseudoKeywordName::kProto));
       if (is_dialect_proto) {
         if (*has_seen_proto) {
           expression_scope()->RecordExpressionError(
