@@ -24,9 +24,10 @@ namespace internal {
 
 namespace {
 
-PreParserIdentifier GetIdentifierHelper(Scanner* scanner,
-                                        const AstRawString* string,
-                                        AstValueFactory* avf) {
+PreParserIdentifier GetIdentifierHelper(
+    Scanner* scanner, const AstRawString* string, AstValueFactory* avf,
+    const AstRawString* dialect_constructor, const AstRawString* dialect_eval,
+    const AstRawString* dialect_arguments) {
   // These symbols require slightly different treatement:
   // - regular keywords (async, await, etc.; treated in 1st switch.)
   // - 'contextual' keywords (and may contain escaped; treated in 2nd switch.)
@@ -41,8 +42,7 @@ PreParserIdentifier GetIdentifierHelper(Scanner* scanner,
     default:
       break;
   }
-  if (AstRawStringEqualsSourceDialectName(string, scanner->source_dialect(),
-                                          PseudoKeywordName::kConstructor)) {
+  if (string == dialect_constructor) {
     return PreParserIdentifier::Constructor();
   }
   if (string == avf->name_string()) {
@@ -51,14 +51,10 @@ PreParserIdentifier GetIdentifierHelper(Scanner* scanner,
   if (scanner->literal_contains_escapes()) {
     return PreParserIdentifier::Default();
   }
-  if (string == avf->eval_string() ||
-      AstRawStringEqualsSourceDialectName(string, scanner->source_dialect(),
-                                          PseudoKeywordName::kEval)) {
+  if (string == avf->eval_string() || string == dialect_eval) {
     return PreParserIdentifier::Eval();
   }
-  if (string == avf->arguments_string() ||
-      AstRawStringEqualsSourceDialectName(string, scanner->source_dialect(),
-                                          PseudoKeywordName::kArguments)) {
+  if (string == avf->arguments_string() || string == dialect_arguments) {
     return PreParserIdentifier::Arguments();
   }
   return PreParserIdentifier::Default();
@@ -69,7 +65,10 @@ PreParserIdentifier GetIdentifierHelper(Scanner* scanner,
 PreParserIdentifier PreParser::GetIdentifier() const {
   const AstRawString* result = scanner()->CurrentSymbol(ast_value_factory());
   PreParserIdentifier symbol =
-      GetIdentifierHelper(scanner(), result, ast_value_factory());
+      GetIdentifierHelper(scanner(), result, ast_value_factory(),
+                          DialectNameString(PseudoKeywordName::kConstructor),
+                          DialectNameString(PseudoKeywordName::kEval),
+                          DialectNameString(PseudoKeywordName::kArguments));
   DCHECK_NOT_NULL(result);
   symbol.string_ = result;
   return symbol;

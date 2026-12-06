@@ -8,7 +8,6 @@
 #ifndef V8_PARSING_PSEUDOKEYWORDS_GEN_H_
 #define V8_PARSING_PSEUDOKEYWORDS_GEN_H_
 
-#include "src/ast/ast-value-factory.h"
 #include "src/base/logging.h"
 #include "src/parsing/source-dialect.h"
 
@@ -26,6 +25,8 @@ enum class PseudoKeywordName : uint8_t {
   kProto,
   kTarget,
 };
+
+constexpr size_t kPseudoKeywordNameCount = 9;
 
 class JsEngPseudoKeywordNameMap {
  public:
@@ -90,14 +91,6 @@ V8_INLINE const char* SourceDialectNameSpelling(SourceDialect source_dialect,
       return JsSpaPseudoKeywordNameMap::GetSpelling(name);
   }
   UNREACHABLE();
-}
-
-V8_INLINE bool AstRawStringEqualsSourceDialectName(
-    const AstRawString* identifier, SourceDialect source_dialect,
-    PseudoKeywordName name) {
-  if (identifier == nullptr) return false;
-  return identifier->IsOneByteEqualTo(
-      SourceDialectNameSpelling(source_dialect, name));
 }
 
 }  // namespace internal

@@ -307,6 +307,14 @@ ${_function} canonicalArgsParam(arguments) {
 }
 `,
   },
+  {
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_function} lazyDuplicateProto() {
+  ${_return} {${_proto}: {}, ${_proto}: {}};
+}
+`,
+  },
   // Canonical spellings are not accepted in place of js-spa spellings.
   {
     dialects: ['js-spa'],

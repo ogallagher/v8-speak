@@ -62,6 +62,9 @@ def generate_enum_lines(enum_values):
   for enum_value in enum_values:
     lines.append(f"  {enum_value.removeprefix('PseudoKeywordName::')},")
   lines.append("};")
+  lines.append("")
+  lines.append(
+      f"constexpr size_t kPseudoKeywordNameCount = {len(enum_values)};")
   return lines
 
 
@@ -98,14 +101,6 @@ def generate_dispatch_lines():
       "  }",
       "  UNREACHABLE();",
       "}",
-      "",
-      "V8_INLINE bool AstRawStringEqualsSourceDialectName(",
-      "    const AstRawString* identifier, SourceDialect source_dialect,",
-      "    PseudoKeywordName name) {",
-      "  if (identifier == nullptr) return false;",
-      "  return identifier->IsOneByteEqualTo(",
-      "      SourceDialectNameSpelling(source_dialect, name));",
-      "}",
   ])
   return lines
 
@@ -125,7 +120,6 @@ def generate_header(root_dir):
       script_name=script_relpath(__file__, root_dir),
       header_guard=HEADER_GUARD,
       includes=[
-          "src/ast/ast-value-factory.h",
           "src/base/logging.h",
           "src/parsing/source-dialect.h",
       ])

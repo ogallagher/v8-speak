@@ -28,6 +28,7 @@
 #include "src/parsing/parse-info.h"
 #include "src/parsing/scanner.h"
 #include "src/parsing/pseudokeywords-gen.h"
+#include "src/parsing/source-dialect-names.h"
 #include "src/parsing/token.h"
 #include "src/regexp/regexp.h"
 #include "src/zone/zone-chunk-list.h"
@@ -858,6 +859,19 @@ class ParserBase {
 
   Scanner* scanner() const { return scanner_; }
   AstValueFactory* ast_value_factory() const { return ast_value_factory_; }
+
+  // Returns the internalized source dialect spelling of |name|.
+  const AstRawString* DialectNameString(PseudoKeywordName name) const {
+    return dialect_names_.Get(ast_value_factory(), scanner()->source_dialect(),
+                              name);
+  }
+
+  // Returns whether |identifier| is the source dialect spelling of |name|.
+  bool DialectNameEquals(const AstRawString* identifier,
+                         PseudoKeywordName name) const {
+    return dialect_names_.Equals(identifier, ast_value_factory(),
+                                 scanner()->source_dialect(), name);
+  }
   int position() const { return scanner_->location().beg_pos; }
   int peek_position() const { return scanner_->peek_location().beg_pos; }
   int end_position() const { return scanner_->location().end_pos; }
@@ -1613,6 +1627,7 @@ class ParserBase {
   std::vector<std::pair<VariableProxy*, int>> variable_buffer_;
 
   Scanner* scanner_;
+  SourceDialectNames dialect_names_;
 
   const UnoptimizedCompileFlags flags_;
   int function_literal_id_;
@@ -2687,9 +2702,13 @@ ParserBase<Impl>::ParseObjectPropertyDefinition(ParsePropertyInfo* prop_info,
     case ParsePropertyKind::kValue: {
       DCHECK_EQ(function_flags, ParseFunctionFlag::kIsNormal);
 
+      // Compare the current literal rather than |name|, which the preparser
+      // does not internalize for property names.
       bool is_dialect_proto =
           !prop_info->is_computed_name &&
-          impl()->IdentifierEqualsDialectName(name, PseudoKeywordName::kProto);
+          scanner()->CurrentLiteralEquals(base::CStrVector(
+              SourceDialectNameSpelling(scanner()->source_dialect(),
+                                        PseudoKeywordName::kProto)));
       if (is_dialect_proto) {
         if (*has_seen_proto) {
           expression_scope()->RecordExpressionError(

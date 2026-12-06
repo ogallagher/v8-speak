@@ -1159,16 +1159,12 @@ class PreParser : public ParserBase<PreParser> {
 
   bool IdentifierEqualsDialectName(const PreParserIdentifier& identifier,
                                    PseudoKeywordName name) const {
-    return AstRawStringEqualsSourceDialectName(identifier.string_,
-                                               scanner()->source_dialect(),
-                                               name);
+    return DialectNameEquals(identifier.string_, name);
   }
 
   bool IdentifierEqualsDialectName(const AstRawString* identifier,
                                    PseudoKeywordName name) const {
-    return AstRawStringEqualsSourceDialectName(identifier,
-                                               scanner()->source_dialect(),
-                                               name);
+    return DialectNameEquals(identifier, name);
   }
 
   // See Parser::CanonicalizeIdentifier.

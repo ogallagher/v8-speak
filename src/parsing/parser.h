@@ -343,9 +343,7 @@ class V8_EXPORT_PRIVATE Parser : public NON_EXPORTED_BASE(ParserBase<Parser>) {
 
   bool IdentifierEqualsDialectName(const AstRawString* identifier,
                                    PseudoKeywordName name) const {
-    return AstRawStringEqualsSourceDialectName(identifier,
-                                               scanner()->source_dialect(),
-                                               name);
+    return DialectNameEquals(identifier, name);
   }
 
   Statement* DeclareClass(const AstRawString* variable_name, Expression* value,
