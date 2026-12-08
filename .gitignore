@@ -40,6 +40,7 @@
 .torquelint-cache
 .venv
 .vscode
+.env
 /_*
 /base
 /build
