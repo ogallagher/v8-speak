@@ -23,6 +23,7 @@
 #include "src/libsampler/sampler.h"
 #include "src/objects/elements.h"
 #include "src/objects/objects-inl.h"
+#include "src/parsing/source-dialect.h"
 #include "src/profiler/heap-profiler.h"
 #include "src/sandbox/sandbox.h"
 #include "src/snapshot/snapshot.h"
@@ -168,6 +169,17 @@ void V8::Initialize() {
   }
 
   FlagList::EnforceFlagImplications();
+
+  {
+    const char* source_dialect_name = v8_flags.source_dialect;
+    SourceDialect source_dialect;
+    if (source_dialect_name == nullptr ||
+        !TryParseSourceDialect(base::OneByteVector(source_dialect_name),
+                               &source_dialect)) {
+      FATAL("unknown --source-dialect: %s",
+            source_dialect_name == nullptr ? "(null)" : source_dialect_name);
+    }
+  }
 
   if (v8_flags.predictable && v8_flags.random_seed == 0) {
     // Avoid random seeds in predictable mode.

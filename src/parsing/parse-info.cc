@@ -92,6 +92,11 @@ UnoptimizedCompileFlags UnoptimizedCompileFlags::ForToplevelCompile(
   UnoptimizedCompileFlags flags(isolate, isolate->GetNextScriptId());
   flags.SetFlagsForToplevelCompile(is_user_javascript, language_mode, repl_mode,
                                    type, lazy);
+  // Fresh top-level compiles of user JavaScript default to the dialect that
+  // --source-dialect selects; a sourceDialect magic comment overrides it.
+  // Reparses from a Script (ForScriptCompile) keep the Script's own dialect.
+  flags.set_source_dialect(is_user_javascript ? DefaultSourceDialect()
+                                              : SourceDialect::kJsEng);
 
   LOG(isolate, ScriptEvent(ScriptEventType::kReserveId, flags.script_id()));
   return flags;

@@ -8,6 +8,8 @@
 #include <cstring>
 
 #include "src/common/globals.h"
+#include "src/flags/flags.h"
+#include "src/parsing/keywords-spa-gen.h"
 #include "src/parsing/token.h"
 
 namespace v8 {
@@ -37,6 +39,32 @@ V8_INLINE bool TryParseSourceDialect(base::Vector<const uint8_t> value,
     return true;
   }
   return false;
+}
+
+// Returns the dialect that the --source-dialect flag selects for user
+// JavaScript without a sourceDialect magic comment. The flag is validated
+// during V8 initialization.
+V8_INLINE SourceDialect DefaultSourceDialect() {
+  const char* name = v8_flags.source_dialect;
+  SourceDialect source_dialect;
+  if (name != nullptr &&
+      TryParseSourceDialect(base::OneByteVector(name), &source_dialect)) {
+    return source_dialect;
+  }
+  return SourceDialect::kJsEng;
+}
+
+// Returns the first spelling of the keyword |token| in |source_dialect|, or
+// nullptr if the dialect has none.
+V8_INLINE const char* SourceDialectKeywordSpelling(SourceDialect source_dialect,
+                                                   Token::Value token) {
+  switch (source_dialect) {
+    case SourceDialect::kJsEng:
+      return Token::String(token);
+    case SourceDialect::kJsSpa:
+      return JsSpaKeywordHash::GetSpelling(token);
+  }
+  UNREACHABLE();
 }
 
 V8_INLINE const char* SourceDialectName(SourceDialect source_dialect) {

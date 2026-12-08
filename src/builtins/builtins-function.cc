@@ -12,6 +12,7 @@
 #include "src/objects/api-callbacks.h"
 #include "src/objects/lookup.h"
 #include "src/objects/objects-inl.h"
+#include "src/parsing/source-dialect.h"
 #include "src/strings/string-builder-inl.h"
 
 namespace v8 {
@@ -19,10 +20,27 @@ namespace internal {
 
 namespace {
 
+// Returns the spelling of the keyword |token| in |source_dialect|, which may
+// be multibyte UTF-8.
+MaybeHandle<String> KeywordSpelling(Isolate* isolate,
+                                    SourceDialect source_dialect,
+                                    Token::Value token) {
+  const char* spelling = SourceDialectKeywordSpelling(source_dialect, token);
+  CHECK_NOT_NULL(spelling);
+  return isolate->factory()->NewStringFromUtf8(base::CStrVector(spelling));
+}
+
+enum class DynamicFunctionKind {
+  kNormal,
+  kGenerator,
+  kAsync,
+  kAsyncGenerator,
+};
+
 // ES6 section 19.2.1.1.1 CreateDynamicFunction
 MaybeHandle<Object> CreateDynamicFunction(Isolate* isolate,
                                           BuiltinArguments args,
-                                          const char* token) {
+                                          DynamicFunctionKind kind) {
   // Compute number of arguments, ignoring the receiver.
   DCHECK_LE(1, args.length());
   int const argc = args.length() - 1;
@@ -44,9 +62,29 @@ MaybeHandle<Object> CreateDynamicFunction(Isolate* isolate,
   Handle<String> source;
   int parameters_end_pos = kNoSourcePosition;
   {
+    // The source is parsed in the default source dialect, so its keywords
+    // must be spelled in that dialect too.
+    SourceDialect source_dialect = DefaultSourceDialect();
+    bool is_async = kind == DynamicFunctionKind::kAsync ||
+                    kind == DynamicFunctionKind::kAsyncGenerator;
+    bool is_generator = kind == DynamicFunctionKind::kGenerator ||
+                        kind == DynamicFunctionKind::kAsyncGenerator;
     IncrementalStringBuilder builder(isolate);
     builder.AppendCharacter('(');
-    builder.AppendCString(token);
+    if (is_async) {
+      Handle<String> async_spelling;
+      ASSIGN_RETURN_ON_EXCEPTION(
+          isolate, async_spelling,
+          KeywordSpelling(isolate, source_dialect, Token::ASYNC), Object);
+      builder.AppendString(async_spelling);
+      builder.AppendCharacter(' ');
+    }
+    Handle<String> function_spelling;
+    ASSIGN_RETURN_ON_EXCEPTION(
+        isolate, function_spelling,
+        KeywordSpelling(isolate, source_dialect, Token::FUNCTION), Object);
+    builder.AppendString(function_spelling);
+    if (is_generator) builder.AppendCharacter('*');
     builder.AppendCStringLiteral(" anonymous(");
     if (argc > 1) {
       for (int i = 1; i < argc; ++i) {
@@ -133,15 +171,17 @@ BUILTIN(FunctionConstructor) {
   HandleScope scope(isolate);
   Handle<Object> result;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
-      isolate, result, CreateDynamicFunction(isolate, args, "function"));
+      isolate, result,
+      CreateDynamicFunction(isolate, args, DynamicFunctionKind::kNormal));
   return *result;
 }
 
 // ES6 section 25.2.1.1 GeneratorFunction (p1, p2, ... , pn, body)
 BUILTIN(GeneratorFunctionConstructor) {
   HandleScope scope(isolate);
-  RETURN_RESULT_OR_FAILURE(isolate,
-                           CreateDynamicFunction(isolate, args, "function*"));
+  RETURN_RESULT_OR_FAILURE(
+      isolate,
+      CreateDynamicFunction(isolate, args, DynamicFunctionKind::kGenerator));
 }
 
 BUILTIN(AsyncFunctionConstructor) {
@@ -149,7 +189,7 @@ BUILTIN(AsyncFunctionConstructor) {
   Handle<Object> maybe_func;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
       isolate, maybe_func,
-      CreateDynamicFunction(isolate, args, "async function"));
+      CreateDynamicFunction(isolate, args, DynamicFunctionKind::kAsync));
   if (!maybe_func->IsJSFunction()) return *maybe_func;
 
   // Do not lazily compute eval position for AsyncFunction, as they may not be
@@ -168,7 +208,8 @@ BUILTIN(AsyncGeneratorFunctionConstructor) {
   Handle<Object> maybe_func;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
       isolate, maybe_func,
-      CreateDynamicFunction(isolate, args, "async function*"));
+      CreateDynamicFunction(isolate, args,
+                            DynamicFunctionKind::kAsyncGenerator));
   if (!maybe_func->IsJSFunction()) return *maybe_func;
 
   // Do not lazily compute eval position for AsyncFunction, as they may not be

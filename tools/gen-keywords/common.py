@@ -46,8 +46,13 @@ def clang_format(root_dir, text):
     return text
 
 
-def wrap_header(body, *, script_name, header_guard, includes):
+def wrap_header(body, *, script_name, header_guard, includes,
+                system_includes=()):
   include_block = "\n".join(f'#include "{include}"' for include in includes)
+  if system_includes:
+    system_include_block = "\n".join(
+        f"#include <{include}>" for include in system_includes)
+    include_block = f"{system_include_block}\n\n{include_block}"
   return f"""// Copyright 2026 the V8 project authors. All rights reserved.
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.

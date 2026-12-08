@@ -4,7 +4,9 @@
 
 #include "src/d8/d8.h"
 
-const char* v8::Shell::stringify_source_ = R"D8(
+// The sourceDialect magic comment keeps this English source independent of
+// --source-dialect.
+const char* v8::Shell::stringify_source_ = R"D8(//# sourceDialect=js-eng
 (function() {
 "use strict";
 

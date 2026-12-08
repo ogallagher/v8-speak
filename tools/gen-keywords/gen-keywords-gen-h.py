@@ -204,8 +204,9 @@ def generate_simple(root_dir, config):
       "    switch (len) {",
   ]
 
+  entries = read_entries(root_dir / config["input_path"])
   lengths = {}
-  for keyword, token in read_entries(root_dir / config["input_path"]):
+  for keyword, token in entries:
     lengths.setdefault(len(keyword), []).append((keyword, token))
 
   for length in sorted(lengths):
@@ -222,13 +223,32 @@ def generate_simple(root_dir, config):
       "        return Token::IDENTIFIER;",
       "    }",
       "  }",
+      "",
+      "  // Returns the first spelling of |token| in this dialect, or nullptr if",
+      "  // the dialect has none.",
+      "  static inline const char* GetSpelling(Token::Value token) {",
+      "    switch (token) {",
+  ])
+  spelled_tokens = set()
+  for keyword, token in entries:
+    if token in spelled_tokens:
+      continue
+    spelled_tokens.add(token)
+    lines.append(f"      case {token}:")
+    lines.append(f"        return \"{keyword}\";")
+  lines.extend([
+      "      default:",
+      "        return nullptr;",
+      "    }",
+      "  }",
       "};",
   ])
   body = "\n".join(lines)
   header = wrap_header(body,
                        script_name=script_relpath(__file__, root_dir),
                        header_guard=config["header_guard"],
-                       includes=["src/parsing/token.h"])
+                       includes=["src/parsing/token.h"],
+                       system_includes=["cstring"])
   return clang_format(root_dir, header)
 
 

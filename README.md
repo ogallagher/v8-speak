@@ -43,7 +43,13 @@ A script selects its dialect with a magic comment, in the same style as `sourceU
 //# sourceDialect=js-spa
 ```
 
-Without one, the dialect is `js-eng` (standard JavaScript). The supported dialect names are defined in [src/parsing/source-dialect.h](src/parsing/source-dialect.h).
+Without one, the dialect is the default set by the `--source-dialect` V8 flag, which is `js-eng` (standard JavaScript) unless given. The flag is useful where a magic comment can't reach, such as the interactive d8 shell, which compiles each line as its own script. Embedders such as node accept it as a V8 option:
+
+```shell
+out/x64.debug/d8-speak --source-dialect=js-spa
+```
+
+The supported dialect names are defined in [src/parsing/source-dialect.h](src/parsing/source-dialect.h).
 
 Each dialect's words are listed in plain text files, one `word, token` entry per line:
 
