@@ -13,7 +13,7 @@ Some hints:
 
 Commands are in [README.md](README.md#compile). In addition:
 
-- Pass the `quiet` keyword to `tools/dev/gm.py` unless told otherwise, so that you don't waste tokens on compilation progress. Errors will still be reported.
+- This fork's `tools/dev/gm.py` has no `quiet` keyword. To avoid wasting tokens on compilation progress, filter out Ninja's progress lines, e.g. `tools/dev/gm.py x64.debug tests 2>&1 | grep -vE '^\[[0-9]+/[0-9]+\] '`. Errors will still be reported.
 - Pass `--progress dots --exit-after-n-failures=5` to `tools/run-tests.py`, to keep progress output minimal.
 - Run tests against the same build you compiled (e.g. `--outdir=out/x64.debug` after building `x64.debug`).
 

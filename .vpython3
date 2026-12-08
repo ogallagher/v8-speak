@@ -65,10 +65,9 @@ wheel: <
   version: "version:2.0.0"
 >
 
-wheel: <
-  name: "infra/python/wheels/numpy/${vpython_platform}"
-  version: "version:1.2x.supported.1"
->
+# numpy omitted: the vpython package index no longer serves the pinned
+# numpy==1.21.1+supported.1 wheel for this spec's python 3.8, which fails the
+# vpython3_common gclient hook. Only tools/callstats.py imports numpy.
 
 wheel: <
   name: "infra/python/wheels/protobuf-py3"
