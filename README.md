@@ -14,7 +14,7 @@ Upstream V8 material is external context only: the [v8.dev docs](https://v8.dev/
 
 # Environment
 
-Install [depot_tools](https://commondatastorage.googleapis.com/chrome-infra-docs/flat/depot_tools/docs/html/depot_tools_tutorial.html#_setting_up) and put it on your `PATH`. Its `gclient` tool clones the project and fetches the external dependencies pinned in `DEPS` (toolchains, `build/`, `third_party/`, etc.).
+Install [depot_tools](https://commondatastorage.googleapis.com/chrome-infra-docs/flat/depot_tools/docs/html/depot_tools_tutorial.html#_setting_up) and put it on your `PATH`. Its `gclient` tool clones the project and fetches the external dependencies pinned in `DEPS` (toolchains, `build/`, `third_party/`, etc.). These are upstream Chromium repos, except `build/`, which comes from the patched fork [build-speak](https://github.com/ogallagher/build-speak).
 
 ```shell
 # gclient root directory; holds the .gclient config
