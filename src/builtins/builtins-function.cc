@@ -62,9 +62,12 @@ MaybeHandle<Object> CreateDynamicFunction(Isolate* isolate,
   Handle<String> source;
   int parameters_end_pos = kNoSourcePosition;
   {
-    // The source is parsed in the default source dialect, so its keywords
-    // must be spelled in that dialect too.
-    SourceDialect source_dialect = DefaultSourceDialect();
+    // The source is parsed in the caller's dialect (see
+    // GetFunctionFromEval), so its keywords must be spelled in that dialect
+    // too.
+    SourceDialect source_dialect = Compiler::DynamicCodeSourceDialect(
+        isolate,
+        handle(target->native_context().empty_function().shared(), isolate));
     bool is_async = kind == DynamicFunctionKind::kAsync ||
                     kind == DynamicFunctionKind::kAsyncGenerator;
     bool is_generator = kind == DynamicFunctionKind::kGenerator ||

@@ -49,6 +49,8 @@ Without one, the dialect is the default set by the `--source-dialect` V8 flag, w
 out/x64.debug/d8-speak --source-dialect=js-spa
 ```
 
+Code compiled at runtime with `eval` or `Function` (and its async and generator variants) has no default of its own: without a magic comment in the string, it is parsed in the dialect of the script that calls it. Only when no user script is calling, such as a compile from the embedder, does it fall back to `--source-dialect`.
+
 The supported dialect names are defined in [src/parsing/source-dialect.h](src/parsing/source-dialect.h).
 
 Each dialect's words are listed in plain text files, one `word, token` entry per line:

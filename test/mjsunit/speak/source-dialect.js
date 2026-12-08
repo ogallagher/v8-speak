@@ -47,3 +47,21 @@ broken();
 assertDialectSyntaxError('js-unknown', `
 0;
 `);
+
+// Dynamic code without a magic comment inherits its caller's dialect.
+assertDialectResult(4, 'js-spa', `
+funcion directEval() { devuelve eval('funcion f() { devuelve 4; } f();'); }
+directEval();
+`);
+assertDialectResult(4, 'js-spa', `
+(0, eval)('funcion f() { devuelve 4; } f();');
+`);
+assertDialectResult(5, 'js-spa', `
+Function('a', 'devuelve a + 1;')(4);
+`);
+assertDialectResult(5, 'js-spa', `
+Function('devuelve 5;').toString().startsWith('funcion anonymous(') ? 5 : 0;
+`);
+assertDialectSyntaxError('js-spa', `
+eval('function f() { return 4; } f();');
+`);

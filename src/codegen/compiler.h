@@ -141,6 +141,14 @@ class V8_EXPORT_PRIVATE Compiler : public AllStatic {
   // need to call Factory::NewFunctionFromSharedFunctionInfo before you have a
   // real function with a context.
 
+  // Returns the dialect that dynamic code (eval, Function) is parsed in
+  // without a sourceDialect magic comment: that of the user JavaScript that
+  // runs it. That is |outer_info|'s script for a direct eval, or else the
+  // script of the topmost user JavaScript frame. Without either, it is the
+  // --source-dialect default.
+  static SourceDialect DynamicCodeSourceDialect(
+      Isolate* isolate, Handle<SharedFunctionInfo> outer_info);
+
   // Create a (bound) function for a String source within a context for eval.
   V8_WARN_UNUSED_RESULT static MaybeHandle<JSFunction> GetFunctionFromEval(
       Handle<String> source, Handle<SharedFunctionInfo> outer_info,

@@ -104,9 +104,9 @@ evalDirect();
     template: `
 ${_function} evalDirectIndirect() {
   ${_var} soloLocal = 1;
-  // Eval code has no dialect comment, so it is parsed as js-eng.
-  ${_return} [${_eval}('typeof soloLocal'),
-          (0, ${_eval})('typeof soloLocal')].join();
+  // Eval code has no dialect comment, so it is parsed in the caller's dialect.
+  ${_return} [${_eval}('${_typeof} soloLocal'),
+          (0, ${_eval})('${_typeof} soloLocal')].join();
 }
 evalDirectIndirect();
 `,

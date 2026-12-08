@@ -2757,6 +2757,31 @@ MaybeHandle<SharedFunctionInfo> Compiler::CompileForLiveEdit(
                                        isolate, &is_compiled_scope);
 }
 
+namespace {
+
+bool IsUserJavaScriptScript(Object script) {
+  return script.IsScript() && Script::cast(script).IsUserJavaScript();
+}
+
+}  // namespace
+
+// static
+SourceDialect Compiler::DynamicCodeSourceDialect(
+    Isolate* isolate, Handle<SharedFunctionInfo> outer_info) {
+  if (IsUserJavaScriptScript(outer_info->script())) {
+    return ScriptSourceDialect(Script::cast(outer_info->script()));
+  }
+  DebuggableStackFrameIterator it(isolate);
+  if (!it.done() && it.is_javascript()) {
+    FrameSummary summary = it.GetTopValidFrame();
+    Handle<Object> script = summary.script();
+    if (IsUserJavaScriptScript(*script)) {
+      return ScriptSourceDialect(Script::cast(*script));
+    }
+  }
+  return DefaultSourceDialect();
+}
+
 // static
 MaybeHandle<JSFunction> Compiler::GetFunctionFromEval(
     Handle<String> source, Handle<SharedFunctionInfo> outer_info,
@@ -2781,9 +2806,18 @@ MaybeHandle<JSFunction> Compiler::GetFunctionFromEval(
     DCHECK_EQ(eval_scope_position, 0);
     eval_scope_position = -parameters_end_pos;
   }
+  SourceDialect source_dialect = DynamicCodeSourceDialect(isolate, outer_info);
+  // The eval cache is keyed by |outer_info|, which fixes the dialect only
+  // when it belongs to user JavaScript. Otherwise the dialect comes from the
+  // calling frame, so only compiles in the default dialect are cached.
+  bool use_eval_cache = IsUserJavaScriptScript(outer_info->script()) ||
+                        source_dialect == DefaultSourceDialect();
   CompilationCache* compilation_cache = isolate->compilation_cache();
-  InfoCellPair eval_result = compilation_cache->LookupEval(
-      source, outer_info, context, language_mode, eval_scope_position);
+  InfoCellPair eval_result;
+  if (use_eval_cache) {
+    eval_result = compilation_cache->LookupEval(
+        source, outer_info, context, language_mode, eval_scope_position);
+  }
   Handle<FeedbackCell> feedback_cell;
   if (eval_result.has_feedback_cell()) {
     feedback_cell = handle(eval_result.feedback_cell(), isolate);
@@ -2804,6 +2838,7 @@ MaybeHandle<JSFunction> Compiler::GetFunctionFromEval(
         v8_flags.lazy_eval);
     flags.set_is_eval(true);
     flags.set_parsing_while_debugging(parsing_while_debugging);
+    flags.set_source_dialect(source_dialect);
     DCHECK(!flags.is_module());
     flags.set_parse_restriction(restriction);
 
@@ -2844,7 +2879,7 @@ MaybeHandle<JSFunction> Compiler::GetFunctionFromEval(
              .ToHandle(&shared_info)) {
       return MaybeHandle<JSFunction>();
     }
-    allow_eval_cache = parse_info.allow_eval_cache();
+    allow_eval_cache = use_eval_cache && parse_info.allow_eval_cache();
   }
 
   // If caller is strict mode, the result must be in strict mode as well.

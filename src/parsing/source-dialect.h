@@ -20,6 +20,9 @@ enum class SourceDialect : uint8_t {
   kJsSpa,
 };
 
+constexpr SourceDialect kSourceDialects[] = {SourceDialect::kJsEng,
+                                             SourceDialect::kJsSpa};
+
 V8_INLINE bool MatchesSourceDialectString(base::Vector<const uint8_t> value,
                                           const char* expected) {
   size_t expected_length = std::strlen(expected);

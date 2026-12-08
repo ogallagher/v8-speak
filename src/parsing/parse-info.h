@@ -162,6 +162,10 @@ class V8_EXPORT_PRIVATE UnoptimizedCompileFlags {
 };
 
 #undef FLAG_FIELDS
+// Returns the dialect that |script| was parsed in, as the parser stored it on
+// the script; js-eng if it has none.
+V8_EXPORT_PRIVATE SourceDialect ScriptSourceDialect(Script script);
+
 class ParseInfo;
 
 // The mutable state for a parse + unoptimized compile operation.

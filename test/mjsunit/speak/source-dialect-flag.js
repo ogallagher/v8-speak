@@ -27,18 +27,36 @@ assertEquals(3, outer());
 // Extensions stay English.
 gc();
 
-// Eval without a magic comment uses the default dialect.
+// Eval without a magic comment uses the dialect of its caller, this script.
 assertEquals(7, eval('funcion evalValue() { devuelve 7; } evalValue();'));
-assertThrows('function evalValue() { return 7; } evalValue();', SyntaxError);
+assertEquals(
+    2, (0, eval)('funcion indirectValue() { devuelve 2; } indirectValue();'));
+assertThrows(() => eval('function evalValue() { return 7; } evalValue();'),
+             SyntaxError);
 
-// A magic comment still overrides the default dialect.
+// A magic comment still overrides the caller's dialect.
 assertEquals(
     7, eval('\n//# sourceDialect=js-eng\nfunction g() { return 7; } g();'));
 assertThrows(
-    '\n//# sourceDialect=js-eng\nfuncion g() { devuelve 7; } g();',
+    () => eval('\n//# sourceDialect=js-eng\nfuncion g() { devuelve 7; } g();'),
     SyntaxError);
 
-// Dynamic functions are built and parsed in the default dialect.
+// English callers keep English eval and Function code under a js-spa
+// default.
+assertEquals(9, eval(`
+//# sourceDialect=js-eng
+eval('function h() { return 9; } h();');
+`));
+assertEquals(8, eval(`
+//# sourceDialect=js-eng
+Function('return 8;')();
+`));
+assertEquals(8, eval(`
+//# sourceDialect=js-eng
+(0, eval)('function i() { return 8; } i();');
+`));
+
+// Dynamic functions are built and parsed in the caller's dialect.
 assertEquals(5, nuevo Function('a', 'b', 'devuelve a + b;')(2, 3));
 assertEquals(5, Function('a', 'b', 'devuelve a + b;')(2, 3));
 assertThrows(() => nuevo Function('return 1;'), SyntaxError);
