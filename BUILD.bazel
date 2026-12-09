@@ -1956,6 +1956,7 @@ filegroup(
         "src/parsing/expression-scope.h",
         "src/parsing/func-name-inferrer.cc",
         "src/parsing/func-name-inferrer.h",
+        "src/parsing/identifiers-gen.h",
         "src/parsing/import-assertions.cc",
         "src/parsing/import-assertions.h",
         "src/parsing/keywords-eng-gen.h",

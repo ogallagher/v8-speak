@@ -16,6 +16,7 @@
 #include "src/objects/bigint.h"
 #include "src/parsing/parse-info.h"
 #include "src/parsing/scanner-inl.h"
+#include "src/strings/unicode-inl.h"
 #include "src/zone/zone.h"
 
 namespace v8 {
@@ -964,6 +965,53 @@ base::uc32 Scanner::ScanUnicodeEscape() {
   return ScanHexNumber<capture_raw, unicode>(4);
 }
 
+namespace {
+
+// Returns the keyword token that |literal| spells in the dialect whose keyword
+// table is |KeywordHash|, or Token::IDENTIFIER. Dialect keyword tables hold
+// UTF-8, so the literal is transcoded first, whether it is one-byte or
+// two-byte.
+template <typename KeywordHash>
+Token::Value DialectKeywordOrIdentifierToken(const LiteralBuffer& literal) {
+  constexpr int kMaxLength = KeywordHash::kMaxLength;
+  // Every character takes at least one UTF-8 byte.
+  if (literal.length() > kMaxLength) return Token::IDENTIFIER;
+  // A one-byte or two-byte code unit takes at most three UTF-8 bytes; a
+  // surrogate pair takes four for its two code units.
+  char utf8[3 * kMaxLength];
+  int utf8_length = 0;
+  int previous = unibrow::Utf16::kNoPreviousCharacter;
+  auto encode = [&](auto chars) {
+    for (auto c : chars) {
+      utf8_length += unibrow::Utf8::Encode(utf8 + utf8_length, c, previous,
+                                           /* replace_invalid */ false);
+      previous = c;
+    }
+  };
+  if (literal.is_one_byte()) {
+    encode(literal.one_byte_literal());
+  } else {
+    encode(literal.two_byte_literal());
+  }
+  if (utf8_length > kMaxLength) return Token::IDENTIFIER;
+  return KeywordHash::GetToken(utf8, utf8_length);
+}
+
+// Like KeywordOrIdentifierToken, for any identifier literal of a dialect other
+// than js-eng, including literals with non-ASCII characters.
+Token::Value DialectKeywordOrIdentifierToken(SourceDialect source_dialect,
+                                             const LiteralBuffer& literal) {
+  switch (source_dialect) {
+    case SourceDialect::kJsEng:
+      UNREACHABLE();
+    case SourceDialect::kJsSpa:
+      return DialectKeywordOrIdentifierToken<JsSpaKeywordHash>(literal);
+  }
+  UNREACHABLE();
+}
+
+}  // namespace
+
 Token::Value Scanner::ScanIdentifierOrKeywordInnerSlow(bool escaped,
                                                        bool can_be_keyword) {
   while (true) {
@@ -988,11 +1036,20 @@ Token::Value Scanner::ScanIdentifierOrKeywordInnerSlow(bool escaped,
     }
   }
 
-  if ((can_be_keyword || source_dialect_ != SourceDialect::kJsEng) &&
-      next().literal_chars.is_one_byte()) {
-    base::Vector<const uint8_t> chars = next().literal_chars.one_byte_literal();
-    Token::Value token =
-        KeywordOrIdentifierToken(source_dialect_, chars.begin(), chars.length());
+  // js-eng keywords are ASCII. Other dialects' keywords may have non-ASCII
+  // characters, which leave the literal one-byte or two-byte.
+  bool is_js_eng = source_dialect_ == SourceDialect::kJsEng;
+  if (!is_js_eng || (can_be_keyword && next().literal_chars.is_one_byte())) {
+    Token::Value token;
+    if (is_js_eng) {
+      base::Vector<const uint8_t> chars =
+          next().literal_chars.one_byte_literal();
+      token = KeywordOrIdentifierToken(source_dialect_, chars.begin(),
+                                       chars.length());
+    } else {
+      token = DialectKeywordOrIdentifierToken(source_dialect_,
+                                              next().literal_chars);
+    }
     if (base::IsInRange(token, Token::IDENTIFIER, Token::YIELD)) return token;
 
     if (token == Token::FUTURE_STRICT_RESERVED_WORD) {

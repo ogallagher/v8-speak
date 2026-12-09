@@ -40,7 +40,7 @@ broken();
 `);
 
 assertDialectSyntaxError('js-spa', `
-funcion broken() { if (true) { devuelve 7; } else { devuelve 0; } }
+función broken() { if (true) { devuelve 7; } else { devuelve 0; } }
 broken();
 `);
 
@@ -50,17 +50,17 @@ assertDialectSyntaxError('js-unknown', `
 
 // Dynamic code without a magic comment inherits its caller's dialect.
 assertDialectResult(4, 'js-spa', `
-funcion directEval() { devuelve eval('funcion f() { devuelve 4; } f();'); }
+función directEval() { devuelve eval('función f() { devuelve 4; } f();'); }
 directEval();
 `);
 assertDialectResult(4, 'js-spa', `
-(0, eval)('funcion f() { devuelve 4; } f();');
+(0, eval)('función f() { devuelve 4; } f();');
 `);
 assertDialectResult(5, 'js-spa', `
 Function('a', 'devuelve a + 1;')(4);
 `);
 assertDialectResult(5, 'js-spa', `
-Function('devuelve 5;').toString().startsWith('funcion anonymous(') ? 5 : 0;
+Function('devuelve 5;').toString().startsWith('función anonymous(') ? 5 : 0;
 `);
 assertDialectSyntaxError('js-spa', `
 eval('function f() { return 4; } f();');

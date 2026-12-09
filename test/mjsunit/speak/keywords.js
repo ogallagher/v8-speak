@@ -176,7 +176,7 @@ assertDialectSyntaxErrors([
   {
     dialect: 'js-spa',
     source: `
-funcion broken() {
+función broken() {
   while (true) {
     devuelve 1;
   }
@@ -212,7 +212,7 @@ mismatchedKeywordSet();
   {
     dialects: ['js-eng'],
     template: `
-funcion mismatchedKeywordSet() {
+función mismatchedKeywordSet() {
   ${_while} (true) {
     devuelve 1;
   }

@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 
+from common import c_string_literal
 from common import clang_format
 from common import read_entries
 from common import repo_root_from_script
@@ -197,24 +198,29 @@ def generate_js_eng(root_dir, config):
 
 
 def generate_simple(root_dir, config):
-  lines = [
-      f"class {config['class_name']} {{",
-      " public:",
-      "  static inline Token::Value GetToken(const char* str, int len) {",
-      "    switch (len) {",
-  ]
-
   entries = read_entries(root_dir / config["input_path"])
   lengths = {}
   for keyword, token in entries:
-    lengths.setdefault(len(keyword), []).append((keyword, token))
+    lengths.setdefault(len(keyword.encode("utf-8")), []).append((keyword, token))
+
+  lines = [
+      f"class {config['class_name']} {{",
+      " public:",
+      "  // The length in bytes of the longest UTF-8 spelling.",
+      f"  static constexpr int kMaxLength = {max(lengths)};",
+      "",
+      "  // Returns the keyword token that the UTF-8 characters |str| (of",
+      "  // |len| bytes) spell, or Token::IDENTIFIER.",
+      "  static inline Token::Value GetToken(const char* str, int len) {",
+      "    switch (len) {",
+  ]
 
   for length in sorted(lengths):
     cases = lengths[length]
     lines.append(f"      case {length}:")
     for index, (keyword, token) in enumerate(cases):
       prefix = "        return " if index == 0 else "            : "
-      comparator = f"std::strncmp(str, \"{keyword}\", len) == 0"
+      comparator = f"std::strncmp(str, {c_string_literal(keyword)}, len) == 0"
       lines.append(f"{prefix}{comparator} ? {token}")
     lines.append("                                                        : Token::IDENTIFIER;")
 
@@ -224,8 +230,8 @@ def generate_simple(root_dir, config):
       "    }",
       "  }",
       "",
-      "  // Returns the first spelling of |token| in this dialect, or nullptr if",
-      "  // the dialect has none.",
+      "  // Returns the first spelling of |token| in this dialect, in UTF-8, or",
+      "  // nullptr if the dialect has none.",
       "  static inline const char* GetSpelling(Token::Value token) {",
       "    switch (token) {",
   ])
@@ -235,7 +241,7 @@ def generate_simple(root_dir, config):
       continue
     spelled_tokens.add(token)
     lines.append(f"      case {token}:")
-    lines.append(f"        return \"{keyword}\";")
+    lines.append(f"        return {c_string_literal(keyword)};")
   lines.extend([
       "      default:",
       "        return nullptr;",

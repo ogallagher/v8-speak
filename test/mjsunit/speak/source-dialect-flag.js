@@ -5,7 +5,7 @@
 // Flags: --source-dialect=js-spa --allow-natives-syntax --expose-gc
 
 // This script has no sourceDialect magic comment, so it is js-spa.
-funcion branchValue(valor) {
+función branchValue(valor) {
   si (valor) {
     devuelve 11;
   } sino {
@@ -16,8 +16,8 @@ assertEquals(11, branchValue(cierto));
 assertEquals(0, branchValue(falso));
 
 // Inner functions compile lazily from the script's stored dialect.
-funcion outer() {
-  funcion inner() {
+función outer() {
+  función inner() {
     devuelve 3;
   }
   devuelve inner();
@@ -28,9 +28,9 @@ assertEquals(3, outer());
 gc();
 
 // Eval without a magic comment uses the dialect of its caller, this script.
-assertEquals(7, eval('funcion evalValue() { devuelve 7; } evalValue();'));
+assertEquals(7, eval('función evalValue() { devuelve 7; } evalValue();'));
 assertEquals(
-    2, (0, eval)('funcion indirectValue() { devuelve 2; } indirectValue();'));
+    2, (0, eval)('función indirectValue() { devuelve 2; } indirectValue();'));
 assertThrows(() => eval('function evalValue() { return 7; } evalValue();'),
              SyntaxError);
 
@@ -61,18 +61,18 @@ assertEquals(5, nuevo Function('a', 'b', 'devuelve a + b;')(2, 3));
 assertEquals(5, Function('a', 'b', 'devuelve a + b;')(2, 3));
 assertThrows(() => nuevo Function('return 1;'), SyntaxError);
 assertTrue(
-    nuevo Function('devuelve 1;').toString().startsWith('funcion anonymous('));
+    nuevo Function('devuelve 1;').toString().startsWith('función anonymous('));
 
-const GeneratorFunction = (funcion*() {}).constructor;
+const GeneratorFunction = (función*() {}).constructor;
 assertEquals([1, 2], [...nuevo GeneratorFunction('cede 1; cede 2;')()]);
 
-const AsyncFunction = (asinc funcion() {}).constructor;
+const AsyncFunction = (asinc función() {}).constructor;
 sea asyncResult;
 nuevo AsyncFunction('devuelve espera 4;')().then(valor => {
   asyncResult = valor;
 });
 
-const AsyncGeneratorFunction = (asinc funcion*() {}).constructor;
+const AsyncGeneratorFunction = (asinc función*() {}).constructor;
 sea asyncGeneratorResult;
 nuevo AsyncGeneratorFunction('cede espera 6;')().next().then(paso => {
   asyncGeneratorResult = paso.value;

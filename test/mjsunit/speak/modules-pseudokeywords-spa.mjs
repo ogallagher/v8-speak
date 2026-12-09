@@ -27,7 +27,7 @@ assertEquals(20, veinte);
 // Dialect spelling of `import.meta`, eagerly and lazily compiled.
 assertEquals('object', tipode importa.meta);
 assertTrue(importa.meta.url.endsWith('modules-pseudokeywords-spa.mjs'));
-funcion leeMeta() {
+función leeMeta() {
   devuelve importa.meta;
 }
 assertEquals(importa.meta, leeMeta());

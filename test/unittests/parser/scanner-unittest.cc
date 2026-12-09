@@ -158,5 +158,44 @@ TEST_F(ScannerTest, DialectSpellingMatchesScannedIdentifier) {
   EXPECT_FALSE(scanner.CurrentLiteralEquals(spelling));
 }
 
+TEST_F(ScannerTest, DialectKeywordsWithNonAsciiCharacters) {
+  struct {
+    SourceDialect source_dialect;
+    std::u16string source;
+    Token::Value token;
+  } cases[] = {
+      // Latin-1, which the scanner keeps one-byte.
+      {SourceDialect::kJsSpa, u"funci\u00F3n", Token::FUNCTION},
+      {SourceDialect::kJsSpa, u"vac\u00EDo", Token::VOID},
+      {SourceDialect::kJsSpa, u"est\u00E1tico", Token::STATIC},
+      // An escaped keyword.
+      {SourceDialect::kJsSpa, u"funci\\u00F3n", Token::ESCAPED_KEYWORD},
+      // Without the accent, or with other characters, it is an identifier.
+      {SourceDialect::kJsSpa, u"funcion", Token::IDENTIFIER},
+      {SourceDialect::kJsSpa, u"funci\u00F2n", Token::IDENTIFIER},
+      {SourceDialect::kJsSpa, u"funci\u00F3nes", Token::IDENTIFIER},
+      // Outside Latin-1, which the scanner makes two-byte.
+      {SourceDialect::kJsSpa, u"funci\u00F3n\uACC4", Token::IDENTIFIER},
+      {SourceDialect::kJsSpa, u"\uACC4\uC0B0", Token::IDENTIFIER},
+      // Longer than any keyword.
+      {SourceDialect::kJsSpa, u"\u00F3\u00F3\u00F3\u00F3\u00F3\u00F3\u00F3",
+       Token::IDENTIFIER},
+      // Other dialects' spellings are identifiers.
+      {SourceDialect::kJsEng, u"funci\u00F3n", Token::IDENTIFIER},
+  };
+  for (const auto& test_case : cases) {
+    auto stream = ScannerStream::ForTesting(
+        reinterpret_cast<const uint16_t*>(test_case.source.data()),
+        test_case.source.size());
+    UnoptimizedCompileFlags flags =
+        UnoptimizedCompileFlags::ForTest(i_isolate());
+    flags.set_source_dialect(test_case.source_dialect);
+    Scanner scanner(stream.get(), flags);
+    scanner.Initialize();
+    CHECK_TOK(test_case.token, scanner.Next());
+    CHECK_TOK(Token::EOS, scanner.Next());
+  }
+}
+
 }  // namespace internal
 }  // namespace v8

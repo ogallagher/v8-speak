@@ -5,7 +5,7 @@ caso, Token::CASE
 atrapa, Token::CATCH
 clase, Token::CLASS
 const, Token::CONST
-continua, Token::CONTINUE
+continúa, Token::CONTINUE
 depurador, Token::DEBUGGER
 defecto, Token::DEFAULT
 borra, Token::DELETE
@@ -17,7 +17,7 @@ extiende, Token::EXTENDS
 falso, Token::FALSE_LITERAL
 enfin, Token::FINALLY
 por, Token::FOR
-funcion, Token::FUNCTION
+función, Token::FUNCTION
 lee, Token::GET
 si, Token::IF
 implementa, Token::FUTURE_STRICT_RESERVED_WORD
@@ -31,10 +31,10 @@ nulo, Token::NULL_LITERAL
 paquete, Token::FUTURE_STRICT_RESERVED_WORD
 privado, Token::FUTURE_STRICT_RESERVED_WORD
 protegido, Token::FUTURE_STRICT_RESERVED_WORD
-publico, Token::FUTURE_STRICT_RESERVED_WORD
+público, Token::FUTURE_STRICT_RESERVED_WORD
 devuelve, Token::RETURN
 pon, Token::SET
-estatico, Token::STATIC
+estático, Token::STATIC
 super, Token::SUPER
 cambio, Token::SWITCH
 este, Token::THIS
@@ -43,7 +43,7 @@ cierto, Token::TRUE_LITERAL
 prueba, Token::TRY
 tipode, Token::TYPEOF
 var, Token::VAR
-vacio, Token::VOID
+vacío, Token::VOID
 mientras, Token::WHILE
 con, Token::WITH
 cede, Token::YIELD

@@ -7,6 +7,7 @@
 
 #include <cstring>
 
+#include "src/base/vector.h"
 #include "src/common/globals.h"
 #include "src/flags/flags.h"
 #include "src/parsing/keywords-spa-gen.h"

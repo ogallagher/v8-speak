@@ -17,6 +17,11 @@ namespace internal {
 
 class JsSpaKeywordHash {
  public:
+  // The length in bytes of the longest UTF-8 spelling.
+  static constexpr int kMaxLength = 11;
+
+  // Returns the keyword token that the UTF-8 characters |str| (of
+  // |len| bytes) spell, or Token::IDENTIFIER.
   static inline Token::Value GetToken(const char* str, int len) {
     switch (len) {
       case 2:
@@ -51,7 +56,6 @@ class JsSpaKeywordHash {
             : std::strncmp(str, "nuevo", len) == 0 ? Token::NEW
             : std::strncmp(str, "super", len) == 0 ? Token::SUPER
             : std::strncmp(str, "lanza", len) == 0 ? Token::THROW
-            : std::strncmp(str, "vacio", len) == 0 ? Token::VOID
                                                         : Token::IDENTIFIER;
       case 6:
         return std::strncmp(str, "espera", len) == 0 ? Token::AWAIT
@@ -60,27 +64,28 @@ class JsSpaKeywordHash {
             : std::strncmp(str, "cierto", len) == 0 ? Token::TRUE_LITERAL
             : std::strncmp(str, "prueba", len) == 0 ? Token::TRY
             : std::strncmp(str, "tipode", len) == 0 ? Token::TYPEOF
+            : std::strncmp(str, "vac\303\255o", len) == 0 ? Token::VOID
                                                         : Token::IDENTIFIER;
       case 7:
         return std::strncmp(str, "defecto", len) == 0 ? Token::DEFAULT
             : std::strncmp(str, "exporta", len) == 0 ? Token::EXPORT
-            : std::strncmp(str, "funcion", len) == 0 ? Token::FUNCTION
             : std::strncmp(str, "importa", len) == 0 ? Token::IMPORT
             : std::strncmp(str, "paquete", len) == 0 ? Token::FUTURE_STRICT_RESERVED_WORD
             : std::strncmp(str, "privado", len) == 0 ? Token::FUTURE_STRICT_RESERVED_WORD
-            : std::strncmp(str, "publico", len) == 0 ? Token::FUTURE_STRICT_RESERVED_WORD
                                                         : Token::IDENTIFIER;
       case 8:
-        return std::strncmp(str, "continua", len) == 0 ? Token::CONTINUE
-            : std::strncmp(str, "extiende", len) == 0 ? Token::EXTENDS
+        return std::strncmp(str, "extiende", len) == 0 ? Token::EXTENDS
+            : std::strncmp(str, "funci\303\263n", len) == 0 ? Token::FUNCTION
             : std::strncmp(str, "interfaz", len) == 0 ? Token::FUTURE_STRICT_RESERVED_WORD
+            : std::strncmp(str, "p\303\272blico", len) == 0 ? Token::FUTURE_STRICT_RESERVED_WORD
             : std::strncmp(str, "devuelve", len) == 0 ? Token::RETURN
-            : std::strncmp(str, "estatico", len) == 0 ? Token::STATIC
             : std::strncmp(str, "mientras", len) == 0 ? Token::WHILE
                                                         : Token::IDENTIFIER;
       case 9:
-        return std::strncmp(str, "depurador", len) == 0 ? Token::DEBUGGER
+        return std::strncmp(str, "contin\303\272a", len) == 0 ? Token::CONTINUE
+            : std::strncmp(str, "depurador", len) == 0 ? Token::DEBUGGER
             : std::strncmp(str, "protegido", len) == 0 ? Token::FUTURE_STRICT_RESERVED_WORD
+            : std::strncmp(str, "est\303\241tico", len) == 0 ? Token::STATIC
                                                         : Token::IDENTIFIER;
       case 10:
         return std::strncmp(str, "implementa", len) == 0 ? Token::FUTURE_STRICT_RESERVED_WORD
@@ -93,8 +98,8 @@ class JsSpaKeywordHash {
     }
   }
 
-  // Returns the first spelling of |token| in this dialect, or nullptr if
-  // the dialect has none.
+  // Returns the first spelling of |token| in this dialect, in UTF-8, or
+  // nullptr if the dialect has none.
   static inline const char* GetSpelling(Token::Value token) {
     switch (token) {
       case Token::ASYNC:
@@ -112,7 +117,7 @@ class JsSpaKeywordHash {
       case Token::CONST:
         return "const";
       case Token::CONTINUE:
-        return "continua";
+        return "contin\303\272a";
       case Token::DEBUGGER:
         return "depurador";
       case Token::DEFAULT:
@@ -136,7 +141,7 @@ class JsSpaKeywordHash {
       case Token::FOR:
         return "por";
       case Token::FUNCTION:
-        return "funcion";
+        return "funci\303\263n";
       case Token::GET:
         return "lee";
       case Token::IF:
@@ -160,7 +165,7 @@ class JsSpaKeywordHash {
       case Token::SET:
         return "pon";
       case Token::STATIC:
-        return "estatico";
+        return "est\303\241tico";
       case Token::SUPER:
         return "super";
       case Token::SWITCH:
@@ -178,7 +183,7 @@ class JsSpaKeywordHash {
       case Token::VAR:
         return "var";
       case Token::VOID:
-        return "vacio";
+        return "vac\303\255o";
       case Token::WHILE:
         return "mientras";
       case Token::WITH:
