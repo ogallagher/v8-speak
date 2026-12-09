@@ -6,7 +6,8 @@ src/parsing/identifiers/identifiers-eng.txt holds the canonical names, one
 "name, name" line each. Every other dialect's list holds one
 "spelling, canonical" line per canonical name, in the same order. Canonical
 names that are also js-eng keywords take their spellings from the dialect's
-keyword list instead.
+keyword list instead. src/parsing/identifiers/categories.txt flags names by
+where they are core.
 
 Spellings are UTF-8 in the lists and in the generated tables.
 
@@ -61,6 +62,19 @@ CORE_NAME_PSEUDOKEYWORDS = {
     "constructor": "PseudoKeywordName::kConstructor",
     "eval": "PseudoKeywordName::kEval",
     "__proto__": "PseudoKeywordName::kProto",
+}
+
+CATEGORIES_PATH = "src/parsing/identifiers/categories.txt"
+GLOBAL_SECTION = "# global"
+
+# Category flags, as named in CATEGORIES_PATH. Builtin globals come from the
+# GLOBAL_SECTION of the canonical list instead.
+CATEGORY_FLAGS = {
+    "global": "kCoreIdentifierGlobal",
+    "protocol": "kCoreIdentifierProtocol",
+    "object": "kCoreIdentifierObjectPrototype",
+    "function": "kCoreIdentifierFunction",
+    "module": "kCoreIdentifierModule",
 }
 
 OUTPUT_PATH = "src/parsing/identifiers-gen.h"
@@ -217,6 +231,75 @@ def collect_vocabulary(root_dir):
   return canonical_names, spellings
 
 
+def global_section_names(root_dir):
+  """Returns the canonical names in the global section of the eng list."""
+  path = root_dir / DIALECT_CONFIG[CANONICAL_DIALECT]["identifiers_path"]
+  names = []
+  in_section = False
+  for raw_line in path.read_text(encoding="utf-8").splitlines():
+    line = raw_line.strip()
+    if line.startswith("#"):
+      in_section = line == GLOBAL_SECTION
+      continue
+    if in_section and line:
+      names.append(line.split(",", 1)[0].strip())
+  return names
+
+
+def collect_categories(root_dir, canonical_names):
+  """Returns {canonical name: [category]}."""
+  categories = {name: [] for name in canonical_names}
+  for name in global_section_names(root_dir):
+    categories[name].append("global")
+  for category, name in read_entries(root_dir / CATEGORIES_PATH):
+    if category not in CATEGORY_FLAGS or category == "global":
+      raise VocabularyError(f"{CATEGORIES_PATH}: unknown category "
+                            f"'{category}'")
+    if name not in categories:
+      raise VocabularyError(f"{CATEGORIES_PATH}: '{name}' is not a canonical "
+                            "name")
+    if category in categories[name]:
+      raise VocabularyError(f"{CATEGORIES_PATH}: duplicate '{category}, "
+                            f"{name}'")
+    categories[name].append(category)
+  return categories
+
+
+def generate_category_lines(canonical_names, categories):
+  lines = [
+      "// Categories of core identifiers (see",
+      f"// {CATEGORIES_PATH}).",
+      "enum CoreIdentifierCategory : uint8_t {",
+      "  // A property of the global object.",
+      "  kCoreIdentifierGlobal = 1 << 0,",
+      "  // A language protocol name, core on every object.",
+      "  kCoreIdentifierProtocol = 1 << 1,",
+      "  // A property of Object.prototype.",
+      "  kCoreIdentifierObjectPrototype = 1 << 2,",
+      "  // A property of functions.",
+      "  kCoreIdentifierFunction = 1 << 3,",
+      "  // A module export name that the language defines.",
+      "  kCoreIdentifierModule = 1 << 4,",
+      "};",
+      "",
+      "constexpr uint8_t kCoreIdentifierCategories[] = {",
+  ]
+  for name in canonical_names:
+    flags = " | ".join(CATEGORY_FLAGS[c] for c in categories[name]) or "0"
+    lines.append(f"    {flags},  // {name}")
+  lines.extend([
+      "};",
+      "",
+      "// Returns the CoreIdentifierCategory flags of core identifier |index|.",
+      "V8_INLINE uint8_t CoreIdentifierCategories(CoreIdentifierIndex index) {",
+      "  DCHECK_LT(index, kCoreIdentifierCount);",
+      "  return kCoreIdentifierCategories[index];",
+      "}",
+      "",
+  ])
+  return lines
+
+
 def generate_hash_class(prefix, words):
   """Returns a gperf perfect hash class mapping |words| to their index."""
   class_name = f"{prefix}CoreIdentifierHash"
@@ -358,6 +441,7 @@ def generate_dispatch_lines():
 
 def generate_header(root_dir):
   canonical_names, spellings = collect_vocabulary(root_dir)
+  categories = collect_categories(root_dir, canonical_names)
   lines = [
       "// Core identifiers: names of builtin bindings, properties and protocols",
       "// that each dialect spells its own way. Index i is the same core",
@@ -376,6 +460,7 @@ def generate_header(root_dir):
     lines.append("")
     lines.append(generate_hash_class(prefix, spellings[dialect]))
     lines.append("")
+  lines.extend(generate_category_lines(canonical_names, categories))
   lines.extend(generate_dispatch_lines())
   header = wrap_header(
       "\n".join(lines),

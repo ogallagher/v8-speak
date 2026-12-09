@@ -24,10 +24,12 @@ namespace internal {
 
 namespace {
 
+// |string| is the identifier's name: as written, or after the binding view
+// for eval and arguments (see ParserBase::DialectBindingName). Class
+// constructors are named by the dialect spelling of "constructor", as written.
 PreParserIdentifier GetIdentifierHelper(
     Scanner* scanner, const AstRawString* string, AstValueFactory* avf,
-    const AstRawString* dialect_constructor, const AstRawString* dialect_eval,
-    const AstRawString* dialect_arguments) {
+    const AstRawString* dialect_constructor) {
   // These symbols require slightly different treatement:
   // - regular keywords (async, await, etc.; treated in 1st switch.)
   // - 'contextual' keywords (and may contain escaped; treated in 2nd switch.)
@@ -51,10 +53,10 @@ PreParserIdentifier GetIdentifierHelper(
   if (scanner->literal_contains_escapes()) {
     return PreParserIdentifier::Default();
   }
-  if (string == avf->eval_string() || string == dialect_eval) {
+  if (string == avf->eval_string()) {
     return PreParserIdentifier::Eval();
   }
-  if (string == avf->arguments_string() || string == dialect_arguments) {
+  if (string == avf->arguments_string()) {
     return PreParserIdentifier::Arguments();
   }
   return PreParserIdentifier::Default();
@@ -66,12 +68,37 @@ PreParserIdentifier PreParser::GetIdentifier() const {
   const AstRawString* result = scanner()->CurrentSymbol(ast_value_factory());
   PreParserIdentifier symbol =
       GetIdentifierHelper(scanner(), result, ast_value_factory(),
-                          DialectNameString(PseudoKeywordName::kConstructor),
-                          DialectNameString(PseudoKeywordName::kEval),
-                          DialectNameString(PseudoKeywordName::kArguments));
+                          DialectNameString(PseudoKeywordName::kConstructor));
   DCHECK_NOT_NULL(result);
   symbol.string_ = result;
   return symbol;
+}
+
+PreParserIdentifier PreParser::ViewBindingName(
+    const PreParserIdentifier& identifier) {
+  if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng) ||
+      identifier.string_ == nullptr) {
+    return identifier;
+  }
+  const AstRawString* viewed = DialectBindingName(identifier.string_);
+  if (viewed == identifier.string_) return identifier;
+  // Classify the viewed name, while the identifier is the current token.
+  PreParserIdentifier symbol =
+      GetIdentifierHelper(scanner(), viewed, ast_value_factory(),
+                          DialectNameString(PseudoKeywordName::kConstructor));
+  symbol.string_ = viewed;
+  return symbol;
+}
+
+PreParserIdentifier PreParser::ViewPropertyName(
+    const PreParserIdentifier& identifier, uint8_t categories) const {
+  if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng) ||
+      identifier.string_ == nullptr) {
+    return identifier;
+  }
+  PreParserIdentifier result = identifier;
+  result.string_ = DialectPropertyKey(identifier.string_, categories);
+  return result;
 }
 
 PreParser::PreParseResult PreParser::PreParseProgram() {

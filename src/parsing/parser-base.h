@@ -650,6 +650,19 @@ class ParserBase {
           is_static(false),
           is_rest(false) {}
 
+    // The CoreIdentifierCategory flags of names that are core as this
+    // property's key: language protocol names and Object.prototype names,
+    // which nearly every object inherits, and on class constructors the
+    // properties of functions. Other names are keys as written.
+    uint8_t key_categories() const {
+      uint8_t categories =
+          kCoreIdentifierProtocol | kCoreIdentifierObjectPrototype;
+      if (position == PropertyPosition::kClassLiteral && is_static) {
+        categories |= kCoreIdentifierFunction;
+      }
+      return categories;
+    }
+
     bool ParsePropertyKindFromToken(Token::Value token) {
       // This returns true, setting the property kind, iff the given token is
       // one which must occur after a property name, indicating that the
@@ -864,6 +877,50 @@ class ParserBase {
   const AstRawString* DialectNameString(PseudoKeywordName name) const {
     return dialect_names_.Get(ast_value_factory(), scanner()->source_dialect(),
                               name);
+  }
+
+  // Returns the property key that |name|, as read from the source, stands for
+  // in a position where the core identifiers in the CoreIdentifierCategory
+  // flags |categories| are core. Other names are keys as written. Apply it at
+  // most once to each name read from the source; see SourceDialectViewName.
+  const AstRawString* DialectPropertyKey(const AstRawString* name,
+                                         uint8_t categories) const {
+    if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng)) {
+      return name;
+    }
+    return SourceDialectViewName(ast_value_factory(),
+                                 scanner()->source_dialect(), name,
+                                 categories);
+  }
+
+  // Returns the binding name that |name|, as read from the source, stands for.
+  // Binding names are as written, except:
+  //  - the dialect spellings of "eval" and "arguments", which have syntactic
+  //    meaning (direct eval, the arguments object, strict mode restrictions),
+  //    always become the canonical names, which keeps the arguments object
+  //    shared with code in other dialects, such as direct eval code;
+  //  - names of builtin globals take their global names where they resolve to
+  //    the global scope; they are recorded here, for scope analysis (see
+  //    DeclarationScope::RecordDialectGlobalName).
+  // Apply it exactly once to each binding name read from the source.
+  const AstRawString* DialectBindingName(const AstRawString* name) {
+    if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng)) {
+      return name;
+    }
+    AstValueFactory* avf = ast_value_factory();
+    if (name == avf->eval_string() || name == avf->arguments_string() ||
+        DialectNameEquals(name, PseudoKeywordName::kEval) ||
+        DialectNameEquals(name, PseudoKeywordName::kArguments)) {
+      return SourceDialectViewName(
+          avf, scanner()->source_dialect(), name,
+          kCoreIdentifierGlobal | kCoreIdentifierFunction);
+    }
+    const AstRawString* global_name = SourceDialectViewName(
+        avf, scanner()->source_dialect(), name, kCoreIdentifierGlobal);
+    if (global_name != name) {
+      scope()->GetScriptScope()->RecordDialectGlobalName(name, global_name);
+    }
+    return name;
   }
 
   // Returns whether |identifier| is the source dialect spelling of |name|.
@@ -1740,7 +1797,7 @@ ParserBase<Impl>::ParseAndClassifyIdentifier(Token::Value next) {
   // Updates made here must be reflected on ClassifyPropertyIdentifier.
   DCHECK_EQ(scanner()->current_token(), next);
   if (V8_LIKELY(base::IsInRange(next, Token::IDENTIFIER, Token::ASYNC))) {
-    IdentifierT name = impl()->CanonicalizeIdentifier(impl()->GetIdentifier());
+    IdentifierT name = impl()->ViewBindingName(impl()->GetIdentifier());
     if (V8_UNLIKELY(impl()->IsArguments(name) &&
                     scope()->ShouldBanArguments())) {
       ReportMessage(
@@ -1759,13 +1816,13 @@ ParserBase<Impl>::ParseAndClassifyIdentifier(Token::Value next) {
   if (next == Token::AWAIT) {
     expression_scope()->RecordAsyncArrowParametersError(
         scanner()->location(), MessageTemplate::kAwaitBindingIdentifier);
-    return impl()->GetIdentifier();
+    return impl()->ViewBindingName(impl()->GetIdentifier());
   }
 
   DCHECK(Token::IsStrictReservedWord(next));
   expression_scope()->RecordStrictModeParameterError(
       scanner()->location(), MessageTemplate::kUnexpectedStrictReserved);
-  return impl()->GetIdentifier();
+  return impl()->ViewBindingName(impl()->GetIdentifier());
 }
 
 template <class Impl>
@@ -1781,7 +1838,7 @@ typename ParserBase<Impl>::IdentifierT ParserBase<Impl>::ParseIdentifier(
     return impl()->EmptyIdentifierString();
   }
 
-  return impl()->CanonicalizeIdentifier(impl()->GetIdentifier());
+  return impl()->ViewBindingName(impl()->GetIdentifier());
 }
 
 template <typename Impl>
@@ -1852,7 +1909,10 @@ ParserBase<Impl>::ParsePropertyOrPrivatePropertyName() {
   Token::Value next = Next();
   if (V8_LIKELY(Token::IsPropertyName(next))) {
     name = impl()->GetSymbol();
-    key = factory()->NewStringLiteral(name, pos);
+    key = factory()->NewStringLiteral(
+        impl()->ViewPropertyName(
+            name, kCoreIdentifierProtocol | kCoreIdentifierObjectPrototype),
+        pos);
   } else if (next == Token::PRIVATE_NAME) {
     // In the case of a top level function, we completely skip
     // analysing it's scope, meaning, we don't have a chance to
@@ -2300,7 +2360,10 @@ typename ParserBase<Impl>::ExpressionT ParserBase<Impl>::ParseProperty(
         scanner()->HasLineTerminatorBeforeNext()) {
       prop_info->name = impl()->GetIdentifier();
       impl()->PushLiteralName(prop_info->name);
-      return factory()->NewStringLiteral(prop_info->name, position());
+      return factory()->NewStringLiteral(
+          impl()->ViewPropertyName(prop_info->name,
+                                   prop_info->key_categories()),
+          position());
     }
     if (V8_UNLIKELY(scanner()->literal_contains_escapes())) {
       impl()->ReportUnexpectedToken(Token::ESCAPED_KEYWORD);
@@ -2320,7 +2383,10 @@ typename ParserBase<Impl>::ExpressionT ParserBase<Impl>::ParseProperty(
     if (prop_info->ParsePropertyKindFromToken(peek())) {
       prop_info->name = impl()->GetIdentifier();
       impl()->PushLiteralName(prop_info->name);
-      return factory()->NewStringLiteral(prop_info->name, position());
+      return factory()->NewStringLiteral(
+          impl()->ViewPropertyName(prop_info->name,
+                                   prop_info->key_categories()),
+          position());
     }
     if (V8_UNLIKELY(scanner()->literal_contains_escapes())) {
       impl()->ReportUnexpectedToken(Token::ESCAPED_KEYWORD);
@@ -2441,8 +2507,14 @@ typename ParserBase<Impl>::ExpressionT ParserBase<Impl>::ParseProperty(
     prop_info->ParsePropertyKindFromToken(peek());
   }
   impl()->PushLiteralName(prop_info->name);
-  return is_array_index ? factory()->NewNumberLiteral(index, pos)
-                        : factory()->NewStringLiteral(prop_info->name, pos);
+  if (is_array_index) return factory()->NewNumberLiteral(index, pos);
+  // Private names are not property keys.
+  return factory()->NewStringLiteral(
+      prop_info->is_private
+          ? prop_info->name
+          : impl()->ViewPropertyName(prop_info->name,
+                                     prop_info->key_categories()),
+      pos);
 }
 
 template <typename Impl>
@@ -2743,12 +2815,15 @@ ParserBase<Impl>::ParseObjectPropertyDefinition(ParsePropertyInfo* prop_info,
       //    IdentifierReference Initializer?
       DCHECK_EQ(function_flags, ParseFunctionFlag::kIsNormal);
 
+      // The key is the name as a property key; the reference is the name as
+      // a binding.
+      prop_info->name = impl()->ViewBindingName(name);
       if (!ClassifyPropertyIdentifier(name_token, prop_info)) {
         return impl()->NullLiteralProperty();
       }
 
       ExpressionT lhs =
-          impl()->ExpressionFromIdentifier(name, next_loc.beg_pos);
+          impl()->ExpressionFromIdentifier(prop_info->name, next_loc.beg_pos);
       if (!IsAssignableIdentifier(lhs)) {
         expression_scope()->RecordPatternError(
             next_loc, MessageTemplate::kStrictEvalArguments);
@@ -3317,6 +3392,10 @@ ParserBase<Impl>::ParseBinaryContinuation(ExpressionT x, int prec, int prec1) {
           case Token::NE_STRICT: cmp = Token::EQ_STRICT; break;
           default: break;
         }
+        if (op == Token::IN) {
+          x = impl()->ViewConstantKey(
+              x, kCoreIdentifierProtocol | kCoreIdentifierObjectPrototype);
+        }
         x = factory()->NewCompareOperation(cmp, x, y, pos);
         if (cmp != op) {
           // The comparison was negated - add a NOT.
@@ -3588,7 +3667,9 @@ ParserBase<Impl>::ParseLeftHandSideContinuation(ExpressionT result) {
         Consume(Token::LBRACK);
         int pos = position();
         AcceptINScope scope(this, true);
-        ExpressionT index = ParseExpressionCoverGrammar();
+        ExpressionT index = impl()->ViewConstantKey(
+            ParseExpressionCoverGrammar(),
+            kCoreIdentifierProtocol | kCoreIdentifierObjectPrototype);
         result = factory()->NewProperty(result, index, pos, is_optional);
         Expect(Token::RBRACK);
         break;
@@ -3750,6 +3831,8 @@ ParserBase<Impl>::ParseFunctionExpression() {
                                    ? FunctionKind::kGeneratorFunction
                                    : FunctionKind::kNormalFunction;
   IdentifierT name = impl()->NullIdentifier();
+  // The name as written, in dialect code, for the function's own name.
+  IdentifierT written_name = impl()->NullIdentifier();
   bool is_strict_reserved_name = Token::IsStrictReservedWord(peek());
   Scanner::Location function_name_location = Scanner::Location::invalid();
   FunctionSyntaxKind function_syntax_kind =
@@ -3763,6 +3846,7 @@ ParserBase<Impl>::ParseFunctionExpression() {
                        ast_value_factory()->anonymous_string());
   } else if (peek_any_identifier()) {
     name = ParseIdentifier(function_kind);
+    written_name = impl()->WrittenIdentifier();
     function_name_location = scanner()->location();
     function_syntax_kind = FunctionSyntaxKind::kNamedExpression;
   }
@@ -3772,6 +3856,7 @@ ParserBase<Impl>::ParseFunctionExpression() {
                               : kFunctionNameValidityUnknown,
       function_kind, function_token_position, function_syntax_kind,
       language_mode(), nullptr);
+  impl()->SetFunctionNameAsWritten(result, name, written_name);
   // TODO(verwaest): FailureFunctionLiteral?
   if (impl()->IsNull(result)) return impl()->FailureExpression();
   return result;
@@ -3923,7 +4008,9 @@ ParserBase<Impl>::DoParseMemberExpressionContinuation(ExpressionT expression) {
         Consume(Token::LBRACK);
         int pos = position();
         AcceptINScope scope(this, true);
-        ExpressionT index = ParseExpressionCoverGrammar();
+        ExpressionT index = impl()->ViewConstantKey(
+            ParseExpressionCoverGrammar(),
+            kCoreIdentifierProtocol | kCoreIdentifierObjectPrototype);
         expression = factory()->NewProperty(expression, index, pos);
         impl()->PushPropertyName(index);
         Expect(Token::RBRACK);
@@ -4278,6 +4365,8 @@ ParserBase<Impl>::ParseHoistableDeclaration(
   }
 
   IdentifierT name;
+  // The name as written, in dialect code, for the function's own name.
+  IdentifierT written_name = impl()->NullIdentifier();
   FunctionNameValidity name_validity;
   IdentifierT variable_name;
   if (peek() == Token::LPAREN) {
@@ -4291,6 +4380,7 @@ ParserBase<Impl>::ParseHoistableDeclaration(
   } else {
     bool is_strict_reserved = Token::IsStrictReservedWord(peek());
     name = ParseIdentifier();
+    written_name = impl()->WrittenIdentifier();
     name_validity = is_strict_reserved ? kFunctionNameIsStrictReserved
                                        : kFunctionNameValidityUnknown;
     variable_name = name;
@@ -4304,6 +4394,7 @@ ParserBase<Impl>::ParseHoistableDeclaration(
   FunctionLiteralT function = impl()->ParseFunctionLiteral(
       name, scanner()->location(), name_validity, function_kind, pos,
       FunctionSyntaxKind::kDeclaration, language_mode(), nullptr);
+  impl()->SetFunctionNameAsWritten(function, name, written_name);
 
   // In ES6, a function behaves as a lexical binding, except in
   // a script scope, or the initial scope of eval or another function.
@@ -6604,7 +6695,9 @@ void ParserBase<Impl>::CheckClassMethodName(IdentifierT name,
     ReportMessage(MessageTemplate::kConstructorIsPrivate);
     return;
   } else if (is_static) {
-    if (impl()->IdentifierEquals(name, avf->prototype_string())) {
+    if (impl()->IdentifierEquals(
+            impl()->ViewPropertyName(name, kCoreIdentifierFunction),
+            avf->prototype_string())) {
       ReportMessage(MessageTemplate::kStaticPrototype);
       return;
     }
@@ -6630,7 +6723,10 @@ void ParserBase<Impl>::CheckClassMethodName(IdentifierT name,
 template <typename Impl>
 void ParserBase<Impl>::CheckClassFieldName(IdentifierT name, bool is_static) {
   AstValueFactory* avf = ast_value_factory();
-  if (is_static && impl()->IdentifierEquals(name, avf->prototype_string())) {
+  if (is_static &&
+      impl()->IdentifierEquals(
+          impl()->ViewPropertyName(name, kCoreIdentifierFunction),
+          avf->prototype_string())) {
     ReportMessage(MessageTemplate::kStaticPrototype);
     return;
   }

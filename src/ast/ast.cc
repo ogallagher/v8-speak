@@ -185,7 +185,9 @@ VariableProxy::VariableProxy(const VariableProxy* copy_from)
 }
 
 void VariableProxy::BindTo(Variable* var) {
-  DCHECK_EQ(raw_name(), var->raw_name());
+  // Lookups of a deserialized script scope use the source dialect global name
+  // (see DeclarationScope::RecordDialectGlobalName).
+  DCHECK(raw_name() == var->raw_name() || var->scope()->is_script_scope());
   set_var(var);
   set_is_resolved();
   var->set_is_used();

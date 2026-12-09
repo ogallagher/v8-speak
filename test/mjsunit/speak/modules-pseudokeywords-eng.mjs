@@ -5,7 +5,7 @@
 // A js-eng module importing from a js-spa module: each module is parsed with
 // its own dialect.
 import {
-  valor,
+  value as valor,
   renombrado as seis,
   todo,
   obtenMeta,
@@ -16,6 +16,8 @@ assertEquals(4, valor);
 assertEquals(6, seis);
 assertEquals(10, todo.base);
 assertEquals(10, espacio.reexportado);
+// js-spa "valor" is the protocol name "value", also as an export name.
+assertEquals(4, espacio.value);
 assertTrue(obtenMeta().url.endsWith('modules-skip-pseudokeywords-spa.mjs'));
 assertTrue(import.meta.url.endsWith('modules-pseudokeywords-eng.mjs'));
 

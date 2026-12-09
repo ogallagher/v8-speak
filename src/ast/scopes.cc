@@ -19,6 +19,7 @@
 #include "src/parsing/parse-info.h"
 #include "src/parsing/parser.h"
 #include "src/parsing/preparse-data.h"
+#include "src/zone/zone-containers.h"
 #include "src/zone/zone.h"
 
 namespace v8 {
@@ -727,6 +728,7 @@ bool DeclarationScope::Analyze(ParseInfo* info) {
 
   if (!scope->AllocateVariables(info)) return false;
   scope->GetScriptScope()->RewriteReplGlobalVariables();
+  scope->GetScriptScope()->ApplyDialectGlobalNames();
 
 #ifdef DEBUG
   if (v8_flags.print_scopes) {
@@ -1089,6 +1091,9 @@ Variable* Scope::DeclareLocal(const AstRawString* name, VariableMode mode,
     if (mode != VariableMode::kConst) var->SetMaybeAssigned();
     var->set_is_used();
   }
+  if (is_script_scope()) {
+    AsDeclarationScope()->RenameToDialectGlobalName(var, name);
+  }
 
   return var;
 }
@@ -1131,6 +1136,10 @@ Variable* Scope::DeclareVariable(
       var = NonLocal(name, VariableMode::kDynamic);
       // Mark the var as used in case anyone outside the eval wants to use it.
       var->set_is_used();
+      // At the top level, the binding is a property of the global object.
+      if (outer_scope()->GetNonEvalDeclarationScope()->is_script_scope()) {
+        GetScriptScope()->RenameToDialectGlobalName(var, name);
+      }
     } else {
       // Declare the name.
       var = DeclareLocal(name, mode, kind, was_added, init);
@@ -1237,11 +1246,71 @@ Variable* DeclarationScope::DeclareDynamicGlobal(const AstRawString* name,
                                                  VariableKind kind,
                                                  Scope* cache) {
   DCHECK(is_script_scope());
+  const AstRawString* key = name;
+  bool rename = false;
+  if (V8_UNLIKELY(dialect_globals_ != nullptr)) {
+    const AstRawString* global_name = DialectGlobalName(name);
+    if (global_name != name) {
+      // A deserialized script scope is keyed by global names, as its ScopeInfo
+      // is; other scopes by written names.
+      if (cache == this && !scope_info_.is_null()) {
+        key = global_name;
+      } else {
+        rename = true;
+      }
+    }
+  }
   bool was_added;
-  return cache->variables_.Declare(
-      zone(), this, name, VariableMode::kDynamicGlobal, kind,
+  Variable* var = cache->variables_.Declare(
+      zone(), this, key, VariableMode::kDynamicGlobal, kind,
       kCreatedInitialized, kNotAssigned, IsStaticFlag::kNotStatic, &was_added);
+  if (rename) RenameToDialectGlobalName(var, name);
+  return var;
   // TODO(neis): Mark variable as maybe-assigned?
+}
+
+struct DeclarationScope::DialectGlobals : public ZoneObject {
+  explicit DialectGlobals(Zone* zone) : names(zone), renames(zone) {}
+  // Written names to global names.
+  ZoneMap<const AstRawString*, const AstRawString*> names;
+  ZoneVector<std::pair<Variable*, const AstRawString*>> renames;
+};
+
+void DeclarationScope::RecordDialectGlobalName(
+    const AstRawString* name, const AstRawString* global_name) {
+  DCHECK(is_script_scope());
+  DCHECK_NE(name, global_name);
+  if (dialect_globals_ == nullptr) {
+    dialect_globals_ = zone()->New<DialectGlobals>(zone());
+  }
+  dialect_globals_->names.emplace(name, global_name);
+}
+
+const AstRawString* DeclarationScope::DialectGlobalName(
+    const AstRawString* name) const {
+  DCHECK(is_script_scope());
+  if (V8_LIKELY(dialect_globals_ == nullptr)) return name;
+  auto it = dialect_globals_->names.find(name);
+  return it == dialect_globals_->names.end() ? name : it->second;
+}
+
+void DeclarationScope::RenameToDialectGlobalName(Variable* var,
+                                                 const AstRawString* name) {
+  DCHECK(is_script_scope());
+  if (V8_LIKELY(dialect_globals_ == nullptr)) return;
+  const AstRawString* global_name = DialectGlobalName(name);
+  if (global_name != name) {
+    dialect_globals_->renames.emplace_back(var, global_name);
+  }
+}
+
+void DeclarationScope::ApplyDialectGlobalNames() {
+  DCHECK(is_script_scope());
+  if (V8_LIKELY(dialect_globals_ == nullptr)) return;
+  for (auto& [var, global_name] : dialect_globals_->renames) {
+    var->set_raw_name(global_name);
+  }
+  dialect_globals_->renames.clear();
 }
 
 bool Scope::RemoveUnresolved(VariableProxy* var) {
@@ -2120,17 +2189,21 @@ Variable* Scope::Lookup(VariableProxy* proxy, Scope* scope,
       var = scope->LookupLocal(proxy->raw_name());
     } else {
       DCHECK_EQ(mode, kDeserializedScope);
+      const AstRawString* name = proxy->raw_name();
+      if (V8_UNLIKELY(scope->is_script_scope())) {
+        // The script scope's ScopeInfo has the global names of builtins.
+        name = scope->AsDeclarationScope()->DialectGlobalName(name);
+      }
       bool external_cache = scope->deserialized_scope_uses_external_cache();
       if (!external_cache) {
         // Check the cache on each deserialized scope, up to the main cache
         // scope when we get to it (we may still have deserialized scopes
         // in-between the initial and cache scopes so we can't just check the
         // cache before the loop).
-        var = scope->variables_.Lookup(proxy->raw_name());
+        var = scope->variables_.Lookup(name);
         if (var != nullptr) return var;
       }
-      var = scope->LookupInScopeInfo(proxy->raw_name(),
-                                     external_cache ? cache_scope : scope);
+      var = scope->LookupInScopeInfo(name, external_cache ? cache_scope : scope);
     }
 
     // We found a variable and we are done. (Even if there is an 'eval' in this
@@ -2280,6 +2353,7 @@ Variable* Scope::LookupSloppyEval(VariableProxy* proxy, Scope* scope,
   if (var->IsGlobalObjectProperty()) {
     Scope* target = cache_scope == nullptr ? scope : cache_scope;
     var = target->NonLocal(proxy->raw_name(), VariableMode::kDynamicGlobal);
+    scope->GetScriptScope()->RenameToDialectGlobalName(var, proxy->raw_name());
   }
 
   if (var->is_dynamic()) return var;

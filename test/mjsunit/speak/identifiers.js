@@ -1,0 +1,320 @@
+// Flags: --allow-natives-syntax --sparkplug --maglev --no-always-turbofan
+
+// Core identifiers in static contexts (see "Core identifiers" in README.md).
+// A dialect's spelling of a core identifier stands for the core name only
+// where the core name means something the engine defines: a builtin global,
+// the arguments object, a language protocol, or a property of
+// Object.prototype. Elsewhere, words are ordinary names, stored as written.
+// Property names that depend on the receiver are resolved at runtime; that is
+// not done yet, so they are as written here.
+
+load('test/mjsunit/speak/dialect-case.js');
+
+// Compiles |source| as a classic script, so that its top-level declarations
+// are global.
+function runScript(dialect, source) {
+  return Realm.eval(Realm.current(),
+                    `//# sourceDialect=${dialect}\n${source}`);
+}
+
+// Builtin globals, through each dialect's spellings.
+for (const dialect of kSpeakDialects) {
+  const [entero, arreglo, indefinido, tipo, global] =
+      evalWithDialect(dialect, renderDialectSource(dialect, `
+[${_core('parseInt')}('42'), ${_core('Array')}, ${_core('undefined')},
+ ${_typeof} ${_core('JSON')}, ${_core('globalThis')}];
+`));
+  assertEquals(42, entero);
+  assertSame(Array, arreglo);
+  assertEquals(undefined, indefinido);
+  assertEquals('object', tipo);
+  assertSame(globalThis, global);
+}
+
+// A canonical name that js-spa spells differently is a custom name, so it is
+// not the builtin.
+assertThrows(() => evalWithDialect('js-spa', `parseInt('1');`), ReferenceError);
+assertEquals('undefined', evalWithDialect('js-spa', `tipode Array;`));
+
+// Locals, parameters and catch bindings are never core names: they are
+// stored as written, and shadow only the name as written.
+assertDialectResults([
+  {
+    expected: [7, 1, 2, 3, 4],
+    dialect: 'js-spa',
+    source: `
+[(función (materializaEnt) { devuelve materializaEnt; })(7),
+ (función () {
+   sea parseInt = 1;
+   devuelve parseInt;
+ })(),
+ (función () {
+   sea parseInt = 1;
+   devuelve materializaEnt('2');
+ })(),
+ (función () {
+   prueba { lanza 3; } atrapa (materializaEnt) { devuelve materializaEnt; }
+ })(),
+ (() => { const Arreglo = 4; devuelve Arreglo; })()];
+`,
+  },
+]);
+{
+  // js-eng eval code sees the js-spa local by its name as written.
+  const [local, builtin] = evalWithDialect('js-spa', `
+(función () {
+  const Arreglo = 1;
+  devuelve [eval('\\n//# sourceDialect=js-eng\\nArreglo'),
+            eval('\\n//# sourceDialect=js-eng\\nArray')];
+})();
+`);
+  assertEquals(1, local);
+  assertSame(Array, builtin);
+}
+
+// Script-level declarations of builtin global names override the builtins, as
+// they do in js-eng, through each dialect's spelling.
+{
+  const savedEscape = escape;
+  runScript('js-spa', `
+función escapa() { devuelve 'propia'; }
+sea desescapa = 'propio';
+var materializaFlot = 'var';
+// Lazily compiled: looks the names up in the script scope's ScopeInfo.
+función leeDesescapa() { devuelve desescapa; }
+función tipoDeUnescape() { devuelve tipode unescape; }
+`);
+  assertEquals('propia', escape());
+  // User function names are as written.
+  assertEquals('escapa', escape.name);
+  assertEquals('propio', unescape);
+  assertEquals('var', parseFloat);
+  assertEquals('propio', leeDesescapa());
+  // js-spa "unescape" is a custom name, not the js-spa let.
+  assertEquals('undefined', tipoDeUnescape());
+  // Other scripts, in every dialect, see the overrides.
+  assertEquals('propio', evalWithDialect('js-spa', `desescapa;`));
+  assertEquals('propio', runScript('js-spa', `desescapa;`));
+  assertEquals('propio', runScript('js-eng', `unescape;`));
+  escape = savedEscape;
+  parseFloat = Number.parseFloat;
+}
+{
+  // A top-level js-spa var of a canonical name that js-spa spells differently
+  // is a custom global (indirect eval code is global code).
+  const parseIntBefore = parseInt;
+  assertEquals(5, (0, eval)(`
+//# sourceDialect=js-spa
+var parseInt = 5;
+parseInt;
+`));
+  assertEquals(42, evalWithDialect('js-spa', `materializaEnt('42');`));
+  assertSame(parseIntBefore, parseInt);
+  assertEquals(5, globalThis['\uFDD0parseInt']);
+  delete globalThis['\uFDD0parseInt'];
+}
+{
+  // Top-level function declarations in indirect eval code are global too.
+  const savedEscape = escape;
+  (0, eval)(`
+//# sourceDialect=js-spa
+función escapa() { devuelve 'eval'; }
+`);
+  assertEquals('eval', escape());
+  assertEquals('escapa', escape.name);
+  escape = savedEscape;
+}
+
+// Global names in functions that call sloppy direct eval.
+assertDialectResults([
+  {
+    expected: 42,
+    dialect: 'js-spa',
+    source: `
+(función () {
+  eval('');
+  devuelve materializaEnt('42');
+})();
+`,
+  },
+]);
+
+// User function names are as written, also where the binding name differs.
+{
+  const [argumentos, personalizado, local, flecha] = evalWithDialect('js-spa', `
+(función () {
+  función argumentos() {}
+  const personalizado = (función arguments() {});
+  función materializaEnt() {}
+  const nombre = () => 1;
+  devuelve [argumentos, personalizado, materializaEnt, nombre];
+})();
+`);
+  assertEquals('argumentos', argumentos.name);
+  assertEquals('arguments', personalizado.name);
+  assertEquals('materializaEnt', local.name);
+  assertEquals('nombre', flecha.name);
+}
+
+// The js-spa spelling of arguments is the arguments object. js-spa
+// "arguments" is a custom binding.
+{
+  const [objeto, tipo, personalizado, sombreado] = evalWithDialect('js-spa', `
+[(función () { devuelve argumentos; })(1, 2),
+ (función () { devuelve tipode arguments; })(1),
+ (función () { sea arguments = 3; devuelve arguments; })(),
+ (función () { sea arguments = 3; devuelve argumentos[0]; })(4)];
+`);
+  assertEquals(2, objeto.length);
+  assertEquals('undefined', tipo);
+  assertEquals(3, personalizado);
+  assertEquals(4, sombreado);
+}
+
+// Language protocols written in each dialect, used by the engine and by js-eng
+// code. (Symbol.iterator is a receiver-dependent name, so it is passed in.)
+for (const dialect of kSpeakDialects) {
+  const [iterable, descriptor, conJSON, conValor, punto] =
+      evalWithDialect(dialect, renderDialectSource(dialect, `
+(iterador) => {
+${_let} cerrado = ${_false};
+${_const} iterable = {
+  [iterador]() {
+    ${_let} i = 0;
+    ${_return} {
+      ${_core('next')}() {
+        i++;
+        ${_return} {${_core('done')}: i > 3, ${_core('value')}: i};
+      },
+      ${_core('return')}() {
+        cerrado = ${_true};
+        ${_return} {};
+      },
+    };
+  },
+  cerrado() { ${_return} cerrado; },
+};
+${_class} Punto {
+  ${_core('toString')}() { ${_return} 'P'; }
+}
+${_return} [iterable,
+ {${_core('value')}: 4, ${_core('writable')}: ${_false},
+  ${_core('enumerable')}: ${_true}},
+ {${_core('toJSON')}() { ${_return} 'j'; }},
+ {${_core('valueOf')}() { ${_return} 41; }},
+ ${_new} Punto()];
+}
+`))(Symbol.iterator);
+  assertEquals([1, 2, 3], [...iterable]);
+  for (const x of iterable) break;
+  assertTrue(iterable.cerrado());
+  const o = Object.defineProperty({}, 'x', descriptor);
+  o.x = 5;
+  assertEquals(4, o.x);
+  assertEquals(['x'], Object.keys(o));
+  assertEquals('"j"', JSON.stringify(conJSON));
+  assertEquals(42, conValor + 1);
+  assertEquals('P', String(punto));
+}
+for (const dialect of kSpeakDialects) {
+  const thenable = evalWithDialect(dialect, renderDialectSource(dialect, `
+${_async} ${_function} esperaThenable() {
+  ${_return} ${_await} {${_core('then')}(resuelve) { resuelve(5); }};
+}
+esperaThenable();
+`));
+  assertPromiseResult(thenable, (value) => assertEquals(5, value));
+}
+
+// Protocols implemented by js-eng objects, used from each dialect: member
+// access, destructuring, constant keys and "in".
+for (const dialect of kSpeakDialects) {
+  const f = evalWithDialect(dialect, renderDialectSource(dialect, `
+(${_function} (it) {
+  ${_const} paso = it.${_core('next')}();
+  ${_const} {${_core('value')}: v, ${_core('done')}} = paso;
+  ${_return} [v, ${_core('done')}, paso['${_core('value')}'],
+          '${_core('next')}' ${_in} it, ${_typeof} it.${_core('toString')}];
+});
+`));
+  assertEquals([1, false, 1, true, 'function'], f([1][Symbol.iterator]()));
+}
+
+// js-spa writing a protocol name that it spells differently gets a custom key.
+{
+  const o = evalWithDialect('js-spa', `({value: 1, valor: 2})`);
+  assertEquals(2, o.value);
+  assertEquals(1, o['\uFDD0value']);
+  assertEquals(['\uFDD0value', 'value'], Object.keys(o));
+}
+
+// Words that are core names only on some objects are as written on the
+// properties of objects created by user code.
+{
+  // Plain data has no engine-defined "name": its keys are the same in every
+  // dialect.
+  const persona = evalWithDialect('js-spa', `({nombre: 'Ana', longitud: 2})`);
+  assertEquals(['nombre', 'longitud'], Object.keys(persona));
+
+  // js-eng "o.ArrayBuffer" does not mean the builtin class.
+  const o = {};
+  o.ArrayBuffer = 'ab';
+  const [escrito, espanol] = evalWithDialect('js-spa', `
+(o) => [o.ArrayBuffer, o.ColchónArreglo];
+`)(o);
+  assertEquals('ab', escrito);
+  assertEquals(undefined, espanol);
+}
+
+// Static class members named after properties of functions override them.
+{
+  const C = evalWithDialect('js-spa', `
+(clase { estático nombre() { devuelve 'n'; } estático prototype() {} })
+`);
+  assertEquals('function', typeof C.name);
+  assertEquals('n', C.name());
+  assertEquals('function', typeof C['\uFDD0prototype']);
+}
+assertDialectSyntaxError('js-spa', `clase C { estático prototipo() {} }`);
+assertDialectSyntaxError('js-spa', `clase C { estático prototipo = 1; }`);
+
+// Lazily compiled inner functions resolve names the same way as their outer
+// functions.
+assertTemplateResultsForDialects([
+  {
+    expected: [7, 'n', 42, 3, 1],
+    template: `
+${_function} exterior() {
+  ${_let} nombre = 'n';
+  ${_function} interior() {
+    ${_const} flecha = () => ${_arguments}[0];
+    ${_const} {${_core('value')}: valor} = {${_core('value')}: 3};
+    ${_return} [flecha(), nombre, ${_core('parseInt')}('42'), valor,
+            ${_core('Object')}.${_core('getPrototypeOf')}({}) ===
+                ${_core('Object')}.${_core('getPrototypeOf')}({}) ? 1 : 0];
+  }
+  ${_return} interior;
+}
+exterior()(7, 8, 9);
+`,
+  },
+]);
+
+// Protocol names and global names in every tier.
+for (const dialect of kSpeakDialects) {
+  const f = evalWithDialect(dialect, renderDialectSource(dialect, `
+(${_function} (o) {
+  ${_return} o.${_core('value')} + o['${_core('done')}'] +
+      ${_core('parseInt')}('4');
+});
+`));
+  const o = {value: 1, done: 2};
+  %PrepareFunctionForOptimization(f);
+  assertEquals(7, f(o));
+  %CompileBaseline(f);
+  assertEquals(7, f(o));
+  %OptimizeMaglevOnNextCall(f);
+  assertEquals(7, f(o));
+  %OptimizeFunctionOnNextCall(f);
+  assertEquals(7, f(o));
+}

@@ -1032,6 +1032,26 @@ class V8_EXPORT_PRIVATE DeclarationScope : public Scope {
   Variable* DeclareDynamicGlobal(const AstRawString* name,
                                  VariableKind variable_kind, Scope* cache);
 
+  // Source dialect names of builtin globals; script scopes only.
+  //
+  // Binding names are stored as written, except where they denote a builtin
+  // global: there a dialect's spelling stands for the canonical name (js-spa
+  // "materializaEnt" is "parseInt"), and a canonical name that the dialect
+  // spells differently is a custom key. The parser records each such written
+  // name with its global name. Scope analysis keys variables by written names;
+  // the script scope's ScopeInfo, global declarations and global accesses use
+  // global names, so lookups of a deserialized script scope translate, and
+  // variables that stand for globals are renamed after analysis.
+  void RecordDialectGlobalName(const AstRawString* name,
+                               const AstRawString* global_name);
+  // Returns the global name of the written |name|, or |name|.
+  const AstRawString* DialectGlobalName(const AstRawString* name) const;
+  // Renames |var|, keyed by the written |name|, to its global name after
+  // analysis, if it has one.
+  void RenameToDialectGlobalName(Variable* var, const AstRawString* name);
+  // Applies the renames; called once analysis is done.
+  void ApplyDialectGlobalNames();
+
   // The variable corresponding to the 'this' value.
   Variable* receiver() {
     DCHECK(has_this_declaration() || is_script_scope());
@@ -1305,6 +1325,10 @@ class V8_EXPORT_PRIVATE DeclarationScope : public Scope {
 
   // For producing the scope allocation data during preparsing.
   PreparseDataBuilder* preparse_data_builder_;
+
+  // See RecordDialectGlobalName; script scopes of dialect code only.
+  struct DialectGlobals;
+  DialectGlobals* dialect_globals_ = nullptr;
 
   struct RareData : public ZoneObject {
     // Convenience variable; Subclass constructor only

@@ -32,14 +32,14 @@ assertEquals(7, eval('función evalValue() { devuelve 7; } evalValue();'));
 assertEquals(
     2, (0, eval)('función indirectValue() { devuelve 2; } indirectValue();'));
 assertThrows(() => eval('function evalValue() { return 7; } evalValue();'),
-             SyntaxError);
+             ErrorSintaxis);
 
 // A magic comment still overrides the caller's dialect.
 assertEquals(
     7, eval('\n//# sourceDialect=js-eng\nfunction g() { return 7; } g();'));
 assertThrows(
     () => eval('\n//# sourceDialect=js-eng\nfuncion g() { devuelve 7; } g();'),
-    SyntaxError);
+    ErrorSintaxis);
 
 // English callers keep English eval and Function code under a js-spa
 // default.
@@ -57,25 +57,24 @@ assertEquals(8, eval(`
 `));
 
 // Dynamic functions are built and parsed in the caller's dialect.
-assertEquals(5, nuevo Function('a', 'b', 'devuelve a + b;')(2, 3));
-assertEquals(5, Function('a', 'b', 'devuelve a + b;')(2, 3));
-assertThrows(() => nuevo Function('return 1;'), SyntaxError);
-assertTrue(
-    nuevo Function('devuelve 1;').toString().startsWith('función anonymous('));
+assertEquals(5, nuevo Función('a', 'b', 'devuelve a + b;')(2, 3));
+assertEquals(5, Función('a', 'b', 'devuelve a + b;')(2, 3));
+assertThrows(() => nuevo Función('return 1;'), ErrorSintaxis);
+assertMatches(/^función anonymous\(/, nuevo Función('devuelve 1;').aCadena());
 
 const GeneratorFunction = (función*() {}).constructor;
 assertEquals([1, 2], [...nuevo GeneratorFunction('cede 1; cede 2;')()]);
 
 const AsyncFunction = (asinc función() {}).constructor;
 sea asyncResult;
-nuevo AsyncFunction('devuelve espera 4;')().then(valor => {
+nuevo AsyncFunction('devuelve espera 4;')().luego(valor => {
   asyncResult = valor;
 });
 
 const AsyncGeneratorFunction = (asinc función*() {}).constructor;
 sea asyncGeneratorResult;
-nuevo AsyncGeneratorFunction('cede espera 6;')().next().then(paso => {
-  asyncGeneratorResult = paso.value;
+nuevo AsyncGeneratorFunction('cede espera 6;')().siguiente().luego(paso => {
+  asyncGeneratorResult = paso.valor;
 });
 
 %PerformMicrotaskCheckpoint();

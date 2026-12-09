@@ -805,6 +805,10 @@ class BytecodeGenerator::TopLevelDeclarationsBuilder final : public ZoneObject {
           data->set(array_index++, *sfi);
           int literal_index = generator->GetCachedCreateClosureSlot(f);
           data->set(array_index++, Smi::FromInt(literal_index));
+          // The binding name, which differs from the function's name where a
+          // source dialect spelling stands for a builtin global; see
+          // DeclarationScope::RecordDialectGlobalName.
+          data->set(array_index++, *var->raw_name()->string());
           DCHECK_EQ(start + kGlobalFunctionDeclarationSize, array_index);
         }
       }
@@ -843,7 +847,7 @@ class BytecodeGenerator::TopLevelDeclarationsBuilder final : public ZoneObject {
 
  private:
   const int kGlobalVariableDeclarationSize = 1;
-  const int kGlobalFunctionDeclarationSize = 2;
+  const int kGlobalFunctionDeclarationSize = 3;
   const int kModuleVariableDeclarationSize = 1;
   const int kModuleFunctionDeclarationSize = 3;
 

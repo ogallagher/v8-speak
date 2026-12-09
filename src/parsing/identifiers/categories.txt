@@ -1,0 +1,68 @@
+# Categories of core identifiers, one "category, canonical name" line each.
+# A name can be in several categories. The parser uses them to decide where a
+# dialect spelling stands for its core identifier (see "Core identifiers" in
+# README.md). Builtin globals are the "# global" section of
+# identifiers-eng.txt and are not listed here.
+#
+# Categories:
+# - protocol: names the engine reads from, or writes to, objects of any
+#   origin, so they are core on every object
+# - object: properties of Object.prototype, core on objects that inherit it
+# - function: properties of functions, from Function.prototype or created on
+#   each function, core on class constructors
+# - module: module export names that the language defines
+
+# protocol
+protocol, then
+protocol, next
+protocol, done
+protocol, value
+protocol, return
+protocol, throw
+protocol, get
+protocol, set
+protocol, writable
+protocol, enumerable
+protocol, configurable
+protocol, toJSON
+protocol, prepareStackTrace
+protocol, apply
+protocol, construct
+protocol, defineProperty
+protocol, deleteProperty
+protocol, getOwnPropertyDescriptor
+protocol, getPrototypeOf
+protocol, has
+protocol, isExtensible
+protocol, ownKeys
+protocol, preventExtensions
+protocol, setPrototypeOf
+
+# object
+object, constructor
+object, hasOwnProperty
+object, isPrototypeOf
+object, propertyIsEnumerable
+object, toLocaleString
+object, toString
+object, valueOf
+object, __defineGetter__
+object, __defineSetter__
+object, __lookupGetter__
+object, __lookupSetter__
+object, __proto__
+
+# function
+function, name
+function, length
+function, prototype
+function, apply
+function, bind
+function, call
+function, toString
+function, arguments
+function, caller
+function, constructor
+
+# module
+module, default

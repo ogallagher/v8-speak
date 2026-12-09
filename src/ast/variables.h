@@ -59,6 +59,10 @@ class Variable final : public ZoneObject {
 
   Handle<String> name() const { return name_->string(); }
   const AstRawString* raw_name() const { return name_; }
+  // Gives a variable that stands for a builtin global its source dialect
+  // global name, once scope analysis no longer looks it up by name; see
+  // DeclarationScope::RecordDialectGlobalName.
+  void set_raw_name(const AstRawString* name) { name_ = name; }
   VariableMode mode() const { return VariableModeField::decode(bit_field_); }
   void set_mode(VariableMode mode) {
     bit_field_ = VariableModeField::update(bit_field_, mode);

@@ -57,11 +57,11 @@ assertDialectResult(4, 'js-spa', `
 (0, eval)('función f() { devuelve 4; } f();');
 `);
 assertDialectResult(5, 'js-spa', `
-Function('a', 'devuelve a + 1;')(4);
+Función('a', 'devuelve a + 1;')(4);
 `);
-assertDialectResult(5, 'js-spa', `
-Function('devuelve 5;').toString().startsWith('función anonymous(') ? 5 : 0;
-`);
+assertMatches(/^función anonymous\(/, evalWithDialect('js-spa', `
+Función('devuelve 5;').aCadena();
+`));
 assertDialectSyntaxError('js-spa', `
 eval('function f() { return 4; } f();');
 `);

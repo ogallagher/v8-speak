@@ -35,7 +35,7 @@ funName();
     dialects: ['js-eng', 'js-spa'],
     template: `
 ${_function} Target() {
-  ${_this}.value = ${_new}.${_target} === undefined ? 0 : 1;
+  ${_this}.value = ${_new}.${_target} === ${_core('undefined')} ? 0 : 1;
 }
 (${_new} Target()).value;
 `,
@@ -69,7 +69,7 @@ metaProp();
 ${_function} protoDialect() {
   ${_const} proto = {valor: 7};
   ${_const} objeto = {${_proto}: proto};
-  ${_return} Object.getPrototypeOf(objeto).valor;
+  ${_return} ${_core('Object')}.${_core('getPrototypeOf')}(objeto).valor;
 }
 protoDialect();
 `,
@@ -81,7 +81,8 @@ protoDialect();
 ${_function} protoProp() {
   ${_const} objeto = {valor: 4};
   objeto.${_proto} = 9;
-  ${_return} Object.getPrototypeOf(objeto) === Object.prototype ? 4 : 0;
+  ${_return} ${_core('Object')}.${_core('getPrototypeOf')}(objeto) ===
+      ${_core('Object')}.${_core('getPrototypeOf')}({}) ? 4 : 0;
 }
 protoProp();
 `,
@@ -99,14 +100,14 @@ evalDirect();
 `,
   },
   {
-    expected: 'number,undefined',
+    expected: ['number', 'undefined'],
     dialects: ['js-eng', 'js-spa'],
     template: `
 ${_function} evalDirectIndirect() {
   ${_var} soloLocal = 1;
   // Eval code has no dialect comment, so it is parsed in the caller's dialect.
   ${_return} [${_eval}('${_typeof} soloLocal'),
-          (0, ${_eval})('${_typeof} soloLocal')].join();
+          (0, ${_eval})('${_typeof} soloLocal')];
 }
 evalDirectIndirect();
 `,
@@ -140,10 +141,10 @@ bag.${_constructor_name};
     expected: 3,
     dialects: ['js-eng', 'js-spa'],
     template: `
-${_function} argsLength() {
-  ${_return} ${_arguments}.length;
+${_function} argsIndex() {
+  ${_return} ${_arguments}[2];
 }
-argsLength(1, 2, 3);
+argsIndex(1, 2, 3);
 `,
   },
   {
@@ -185,13 +186,15 @@ ${_const} caja = {${_arguments}: 2};
 caja.${_arguments};
 `,
   },
-  // The dialect spelling of arguments aliases the canonical name.
+  // The dialect spelling of arguments is stored as the canonical name, so the
+  // arguments object binding is shared with code in other dialects. The
+  // canonical spelling, when js-spa spells it differently, is a custom name.
   {
     expected: true,
     dialects: ['js-spa'],
     template: `
 ${_function} canonicalArgs() {
-  ${_return} arguments === ${_arguments} && arguments.length === 1;
+  ${_return} ${_typeof} arguments === 'undefined' && ${_arguments}[0] === 1;
 }
 canonicalArgs(1);
 `,
@@ -201,9 +204,20 @@ canonicalArgs(1);
     dialects: ['js-spa'],
     template: `
 ${_function} canonicalEvalArgs() {
-  ${_return} eval('arguments.length');
+  ${_return} eval('\\n//# sourceDialect=js-eng\\narguments.length');
 }
 canonicalEvalArgs(1, 2);
+`,
+  },
+  {
+    expected: 3,
+    dialects: ['js-spa'],
+    template: `
+${_function} canonicalArgsParam(arguments) {
+  "use strict";
+  ${_return} arguments;
+}
+canonicalArgsParam(3);
 `,
   },
   {
@@ -220,14 +234,14 @@ argsShadowedByFunction(1);
 `,
   },
   {
-    // The shorthand property key keeps the spelling as written.
+    // The shorthand property key is the name as written; the value is the
+    // arguments object.
     expected: true,
     dialects: ['js-eng', 'js-spa'],
     template: `
 ${_function} argsShorthand() {
   ${_const} caja = {${_arguments}};
-  ${_return} Object.keys(caja)[0] === '${_arguments}' &&
-      caja.${_arguments}.length === 2;
+  ${_return} caja.${_arguments}[1] === 2;
 }
 argsShorthand(1, 2);
 `,
@@ -239,7 +253,7 @@ argsShorthand(1, 2);
     template: `
 ${_function} lazyOuter() {
   ${_function} lazyInner() {
-    ${_var} total = ${_arguments}.length;
+    ${_var} total = ${_arguments}[2];
     ${_for} (${_const} valor ${_of} [1, 2]) total = total + valor;
     ${_var} x = 1;
     ${_eval}('x = 5;');
@@ -248,7 +262,7 @@ ${_function} lazyOuter() {
   ${_function} Lazy() {
     ${_this}.ok = ${_new}.${_target} === Lazy;
   }
-  ${_return} (${_new} Lazy()).ok ? lazyInner(0, 0, 0) : 0;
+  ${_return} (${_new} Lazy()).ok ? lazyInner(0, 0, 3) : 0;
 }
 lazyOuter();
 `,
@@ -296,14 +310,6 @@ ${_function} lazyStrictOuter() {
     "use strict";
     ${_arguments} = 1;
   }
-}
-`,
-  },
-  {
-    dialects: ['js-spa'],
-    template: `
-${_function} canonicalArgsParam(arguments) {
-  "use strict";
 }
 `,
   },

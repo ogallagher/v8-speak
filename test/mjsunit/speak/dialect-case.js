@@ -12,6 +12,11 @@ const kDialectPseudoKeywordFiles = Object.freeze({
   'js-spa': 'src/parsing/pseudokeywords/pseudokeywords-spa.txt',
 });
 
+const kDialectIdentifierFiles = Object.freeze({
+  'js-eng': 'src/parsing/identifiers/identifiers-eng.txt',
+  'js-spa': 'src/parsing/identifiers/identifiers-spa.txt',
+});
+
 const kTemplateKeywordSpecs = Object.freeze({
   ASYNC: Object.freeze({token: 'Token::ASYNC'}),
   AWAIT: Object.freeze({token: 'Token::AWAIT'}),
@@ -104,6 +109,27 @@ const kDialectPseudoKeywordEntries = Object.freeze(
                                loadDialectEntries(
                                    dialect, kDialectPseudoKeywordFiles,
                                    'PseudoKeywordName::k[A-Za-z]+')])));
+
+const kDialectIdentifierEntries = Object.freeze(
+    Object.fromEntries(
+        Object.keys(kDialectIdentifierFiles)
+            .map((dialect) => [dialect,
+                               loadDialectEntries(
+                                   dialect, kDialectIdentifierFiles,
+                                   '[A-Za-z_$][\\w$]*')])));
+
+// Returns the spelling of core identifier |canonical| in |dialect|. Core
+// identifiers that are js-eng keywords take the dialect's keyword spelling.
+function identifierForName(dialect, canonical) {
+  const entry = kDialectIdentifierEntries[dialect]
+                    .find((candidate) => candidate.value === canonical);
+  if (entry !== undefined) return entry.spelling;
+  const keyword = kDialectKeywordEntries['js-eng']
+                      .find((candidate) => candidate.spelling === canonical);
+  assertTrue(keyword !== undefined,
+             `Missing core identifier ${canonical} for ${dialect}`);
+  return keywordForToken(dialect, keyword.value);
+}
 
 function keywordForToken(dialect, token) {
   const tokenName = token.startsWith('Token::') ? token : `Token::${token}`;
@@ -216,6 +242,12 @@ const _of = '__OF__';
 const _proto = '__PROTO__';
 const _target = '__TARGET__';
 
+// A placeholder for the dialect spelling of a core identifier, by its
+// canonical name: `${_core('Array')}.${_core('from')}`.
+function _core(canonical) {
+  return `@{${canonical}}`;
+}
+
 function evalWithDialect(dialect, source) {
   return eval(`\n//# sourceDialect=${dialect}\n${source}`);
 }
@@ -224,6 +256,8 @@ function renderDialectSource(dialect, template) {
   assertTrue(kDialectKeywordFiles[dialect] !== undefined,
              `Unknown test dialect: ${dialect}`);
   return template.replaceAll(
+      /@\{([^}]+)\}/g,
+      (match, canonical) => identifierForName(dialect, canonical)).replaceAll(
       /__([A-Z_]+)__/g,
       (match, placeholder) => {
         if (kTemplateKeywordSpecs[placeholder] !== undefined) {

@@ -197,8 +197,8 @@ RUNTIME_FUNCTION(Runtime_DeclareGlobals) {
       value = isolate->factory()->undefined_value();
     } else {
       Handle<SharedFunctionInfo> sfi = Handle<SharedFunctionInfo>::cast(decl);
-      name = handle(sfi->Name(), isolate);
       int index = Smi::ToInt(declarations->get(++i));
+      name = handle(String::cast(declarations->get(++i)), isolate);
       Handle<FeedbackCell> feedback_cell =
           closure_feedback_cell_array->GetFeedbackCell(index);
       value = Factory::JSFunctionBuilder(isolate, sfi, context)

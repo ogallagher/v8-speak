@@ -7,18 +7,18 @@ load('test/mjsunit/speak/dialect-case.js');
 function allKeywordsAsPropertiesSource(dialect) {
   const kw = (token) => keywordForToken(dialect, token);
   return `
-${kw('FUNCTION')} keywordBagSize() {
-  ${kw('CONST')} keywordBag = {
+${kw('FUNCTION')} keywordBag() {
+  ${kw('RETURN')} {
 ${renderDialectKeywordProperties(dialect)}
   };
-  ${kw('RETURN')} Object.keys(keywordBag).length;
 }
-keywordBagSize();
+keywordBag();
 `;
 }
 
 function syntaxSweepSource(dialect) {
   const kw = (token) => keywordForToken(dialect, token);
+  const id = (name) => identifierForName(dialect, name);
   return `
 ${kw('FUNCTION')} syntaxSweep() {
   ${kw('ASYNC')} ${kw('FUNCTION')} asyncValue() {
@@ -50,7 +50,7 @@ ${kw('FUNCTION')} syntaxSweep() {
   ${kw('CONST')} derived = Derived.make();
   ${kw('LET')} caught = 0;
   ${kw('TRY')} {
-    ${kw('THROW')} yieldedValue().next().value;
+    ${kw('THROW')} yieldedValue().${id('next')}().${id('value')};
   } ${kw('CATCH')} (error) {
     caught = error;
   } ${kw('FINALLY')} {
@@ -65,8 +65,8 @@ ${kw('FUNCTION')} syntaxSweep() {
     }
   })();
   ${kw('CONST')} withResult = (() => {
-    ${kw('WITH')} ({value: 7}) {
-      ${kw('RETURN')} value;
+    ${kw('WITH')} ({campo: 7}) {
+      ${kw('RETURN')} campo;
     }
   })();
   ${kw('CONST')} booleans = ${kw('TRUE_LITERAL')} && !${kw('FALSE_LITERAL')};
@@ -78,7 +78,7 @@ ${kw('FUNCTION')} syntaxSweep() {
   ${kw('CONST')} voidResult = ${kw('VOID')} 0;
   ${kw('RETURN')} loopSum + caught + control + withResult + inResult +
       instanceResult + (deleteResult ? 1 : 0) + (booleans ? 1 : 0) +
-      (typeResult === 'object' ? 1 : 0) + (voidResult === undefined ? 1 : 0);
+      (typeResult === 'object' ? 1 : 0) + (voidResult === ${id('undefined')} ? 1 : 0);
 }
 syntaxSweep();
 `;
@@ -86,10 +86,10 @@ syntaxSweep();
 
 function assertEveryKeywordIsUsed(dialect, sources) {
   const haystack = sources.join('\n');
-  for (const {keyword} of kDialectKeywordEntries[dialect]) {
+  for (const {spelling} of kDialectKeywordEntries[dialect]) {
     assertTrue(
-        haystack.includes(keyword),
-        `Keyword ${keyword} is not used by ${dialect} keyword tests`);
+        haystack.includes(spelling),
+        `Keyword ${spelling} is not used by ${dialect} keyword tests`);
   }
 }
 
@@ -97,7 +97,8 @@ for (const dialect of kSpeakDialects) {
   const propertySource = allKeywordsAsPropertiesSource(dialect);
   const sweepSource = syntaxSweepSource(dialect);
   assertEveryKeywordIsUsed(dialect, [propertySource, sweepSource]);
-  assertDialectResult(keywordCount(dialect), dialect, propertySource);
+  assertEquals(keywordCount(dialect),
+               Object.keys(evalWithDialect(dialect, propertySource)).length);
   assertDialectResult(19, dialect, sweepSource);
 }
 
