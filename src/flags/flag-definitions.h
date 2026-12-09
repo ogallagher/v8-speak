@@ -1914,6 +1914,9 @@ DEFINE_BOOL(parse_only, false, "only parse the sources")
 DEFINE_STRING(source_dialect, "js-eng",
               "default source dialect of user JavaScript; overridden per "
               "script by a //# sourceDialect= magic comment")
+DEFINE_BOOL(ignore_dialect_name_collisions, false,
+            "do not throw when a property name that one source dialect "
+            "defined as a custom name would act as a core name in another")
 
 // simulator-arm.cc and simulator-arm64.cc.
 #ifdef USE_SIMULATOR

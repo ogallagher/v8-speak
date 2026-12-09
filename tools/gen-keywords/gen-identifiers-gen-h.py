@@ -365,6 +365,9 @@ def generate_header(root_dir):
       "using CoreIdentifierIndex = uint16_t;",
       f"constexpr CoreIdentifierIndex kCoreIdentifierCount = {len(canonical_names)};",
       "constexpr CoreIdentifierIndex kNoCoreIdentifier = 0xFFFF;",
+      "// The length in bytes of the longest UTF-8 spelling in any dialect.",
+      ("constexpr size_t kCoreIdentifierMaxLength = "
+      f"{max(len(w.encode('utf-8')) for d in spellings.values() for w in d)};"),
       "",
   ]
   for dialect, config in DIALECT_CONFIG.items():

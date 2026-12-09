@@ -943,6 +943,7 @@ class Heap {
 
   V8_INLINE void SetRootMaterializedObjects(FixedArray objects);
   V8_INLINE void SetRootScriptList(Object value);
+  V8_INLINE void SetSourceDialectViewTables(FixedArray tables);
   V8_INLINE void SetRootNoScriptSharedFunctionInfos(Object value);
   V8_INLINE void SetMessageListeners(TemplateList value);
   V8_INLINE void SetFunctionsMarkedForManualOptimization(Object bytecode);

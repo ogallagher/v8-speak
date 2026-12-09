@@ -172,6 +172,10 @@ void Heap::SetRootScriptList(Object value) {
   roots_table()[RootIndex::kScriptList] = value.ptr();
 }
 
+void Heap::SetSourceDialectViewTables(FixedArray tables) {
+  roots_table()[RootIndex::kSourceDialectViewTables] = tables.ptr();
+}
+
 void Heap::SetMessageListeners(TemplateList value) {
   roots_table()[RootIndex::kMessageListeners] = value.ptr();
 }

@@ -1,0 +1,242 @@
+#ifndef V8_PARSING_SOURCE_DIALECT_VIEW_H_
+#define V8_PARSING_SOURCE_DIALECT_VIEW_H_
+
+#include <cstring>
+
+#include "src/base/strings.h"
+#include "src/base/vector.h"
+#include "src/handles/handles.h"
+#include "src/parsing/identifiers-gen.h"
+#include "src/parsing/source-dialect.h"
+
+// The dialect view of property keys and binding names.
+//
+// Core identifiers (the names of builtin bindings, properties and protocols)
+// are stored by their canonical spelling, which is js-eng's. Each dialect sees
+// them through its own spelling: the view converts at the edges where a string
+// becomes a key, and where a key becomes a string again.
+//
+// String to key in dialect D:
+//  - D's spelling of a core identifier becomes its canonical name
+//    (js-spa "nombre" becomes "name").
+//  - A canonical name that D spells differently is a custom name of D, and
+//    becomes a custom key: kSourceDialectCustomKeyPrefix followed by the name.
+//    So js-spa custom "name" and core "nombre" are distinct properties.
+//  - Any other string is the key as written. js-eng's view is the identity.
+//
+// Key to string in D:
+//  - A canonical name becomes D's spelling.
+//  - A custom key becomes its name, unless D spells that core identifier as
+//    the name itself (as js-eng does): then it is a collision.
+//  - A key written as D's spelling of a core identifier that is not its
+//    canonical name (js-eng "nombre", read in js-spa) is a collision.
+//  - Any other key is shown as written.
+//
+// A collision is a key that one dialect defined as a custom name, which would
+// act as a core name in D. Defining such a key is never an error; reading it
+// in D is, unless --ignore-dialect-name-collisions is set.
+
+namespace v8 {
+namespace internal {
+
+class Isolate;
+class String;
+
+// The first character of a custom key. It is a Unicode noncharacter, which
+// Unicode reserves for internal use, and which cannot occur in an identifier.
+constexpr base::uc16 kSourceDialectCustomKeyPrefix = 0xFDD0;
+
+struct SourceDialectView {
+  enum class Kind : uint8_t {
+    // The string or key as written.
+    kUnchanged,
+    // CoreIdentifierCanonicalName(index).
+    kCanonicalName,
+    // kSourceDialectCustomKeyPrefix followed by the canonical name of index.
+    kCustomKey,
+    // SourceDialectCoreIdentifierSpelling(dialect, index).
+    kDialectSpelling,
+    // The key would act as core identifier index in the dialect.
+    kCollision,
+  };
+
+  Kind kind = Kind::kUnchanged;
+  CoreIdentifierIndex index = kNoCoreIdentifier;
+
+  bool operator==(const SourceDialectView& other) const {
+    return kind == other.kind && index == other.index;
+  }
+};
+
+// Returns whether |source_dialect| spells core identifier |index| as its
+// canonical name.
+V8_INLINE bool SourceDialectSpellsAsCanonical(SourceDialect source_dialect,
+                                              CoreIdentifierIndex index) {
+  if (source_dialect == SourceDialect::kJsEng) return true;
+  return std::strcmp(SourceDialectCoreIdentifierSpelling(source_dialect, index),
+                     CoreIdentifierCanonicalName(index)) == 0;
+}
+
+namespace source_dialect_view_internal {
+
+// The UTF-8 encoding of a string short enough to be a core identifier.
+struct Utf8Word {
+  char chars[kCoreIdentifierMaxLength];
+  size_t length = 0;
+};
+
+// Encodes the one-byte (Latin-1) |chars| as UTF-8. Returns false if the result
+// would be longer than any core identifier.
+V8_INLINE bool EncodeUtf8(base::Vector<const uint8_t> chars, Utf8Word* word) {
+  if (chars.size() > kCoreIdentifierMaxLength) return false;
+  for (uint8_t c : chars) {
+    if (c < 0x80) {
+      if (word->length + 1 > kCoreIdentifierMaxLength) return false;
+      word->chars[word->length++] = static_cast<char>(c);
+    } else {
+      if (word->length + 2 > kCoreIdentifierMaxLength) return false;
+      word->chars[word->length++] = static_cast<char>(0xC0 | (c >> 6));
+      word->chars[word->length++] = static_cast<char>(0x80 | (c & 0x3F));
+    }
+  }
+  return true;
+}
+
+// Encodes the two-byte (UTF-16) |chars| as UTF-8. Returns false if the result
+// would be longer than any core identifier, or if |chars| has a lone
+// surrogate, which no core identifier has.
+V8_INLINE bool EncodeUtf8(base::Vector<const uint16_t> chars, Utf8Word* word) {
+  if (chars.size() > kCoreIdentifierMaxLength) return false;
+  for (size_t i = 0; i < chars.size(); i++) {
+    uint32_t c = chars[i];
+    if (c >= 0xD800 && c <= 0xDFFF) {
+      if (c >= 0xDC00 || i + 1 == chars.size() || chars[i + 1] < 0xDC00 ||
+          chars[i + 1] > 0xDFFF) {
+        return false;
+      }
+      c = 0x10000 + ((c - 0xD800) << 10) + (chars[++i] - 0xDC00);
+    }
+    size_t bytes = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    if (word->length + bytes > kCoreIdentifierMaxLength) return false;
+    char* out = word->chars + word->length;
+    switch (bytes) {
+      case 1:
+        out[0] = static_cast<char>(c);
+        break;
+      case 2:
+        out[0] = static_cast<char>(0xC0 | (c >> 6));
+        out[1] = static_cast<char>(0x80 | (c & 0x3F));
+        break;
+      case 3:
+        out[0] = static_cast<char>(0xE0 | (c >> 12));
+        out[1] = static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        out[2] = static_cast<char>(0x80 | (c & 0x3F));
+        break;
+      default:
+        out[0] = static_cast<char>(0xF0 | (c >> 18));
+        out[1] = static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+        out[2] = static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        out[3] = static_cast<char>(0x80 | (c & 0x3F));
+        break;
+    }
+    word->length += bytes;
+  }
+  return true;
+}
+
+template <typename Char>
+V8_INLINE CoreIdentifierIndex Lookup(SourceDialect source_dialect,
+                                     base::Vector<const Char> chars) {
+  Utf8Word word;
+  if (!EncodeUtf8(chars, &word)) return kNoCoreIdentifier;
+  return SourceDialectLookupCoreIdentifier(source_dialect, word.chars,
+                                           word.length);
+}
+
+// Returns the core identifier whose custom key is |chars|, or
+// kNoCoreIdentifier.
+V8_INLINE CoreIdentifierIndex LookupCustomKey(base::Vector<const uint8_t>) {
+  // Custom keys start with a two-byte character.
+  return kNoCoreIdentifier;
+}
+
+V8_INLINE CoreIdentifierIndex LookupCustomKey(base::Vector<const uint16_t> chars) {
+  if (chars.size() < 2 || chars[0] != kSourceDialectCustomKeyPrefix) {
+    return kNoCoreIdentifier;
+  }
+  return Lookup(SourceDialect::kJsEng, chars.SubVectorFrom(1));
+}
+
+}  // namespace source_dialect_view_internal
+
+// Returns the property key that |chars| (one-byte Latin-1 or two-byte UTF-16)
+// names in |source_dialect|: kUnchanged, kCanonicalName or kCustomKey.
+template <typename Char>
+V8_INLINE SourceDialectView SourceDialectToKey(SourceDialect source_dialect,
+                                               base::Vector<const Char> chars) {
+  using Kind = SourceDialectView::Kind;
+  if (source_dialect == SourceDialect::kJsEng) return {};
+  CoreIdentifierIndex index =
+      source_dialect_view_internal::Lookup(source_dialect, chars);
+  if (index != kNoCoreIdentifier) {
+    if (SourceDialectSpellsAsCanonical(source_dialect, index)) return {};
+    return {Kind::kCanonicalName, index};
+  }
+  // A canonical name that is not a spelling of this dialect.
+  index = source_dialect_view_internal::Lookup(SourceDialect::kJsEng, chars);
+  if (index != kNoCoreIdentifier) return {Kind::kCustomKey, index};
+  return {};
+}
+
+// Returns how property key |key| (one-byte Latin-1 or two-byte UTF-16) is
+// shown in |source_dialect|: kUnchanged, kCanonicalName (for a custom key),
+// kDialectSpelling or kCollision.
+template <typename Char>
+V8_INLINE SourceDialectView SourceDialectToString(SourceDialect source_dialect,
+                                                  base::Vector<const Char> key) {
+  using Kind = SourceDialectView::Kind;
+  CoreIdentifierIndex index =
+      source_dialect_view_internal::LookupCustomKey(key);
+  if (index != kNoCoreIdentifier) {
+    if (SourceDialectSpellsAsCanonical(source_dialect, index)) {
+      return {Kind::kCollision, index};
+    }
+    return {Kind::kCanonicalName, index};
+  }
+  index = source_dialect_view_internal::Lookup(SourceDialect::kJsEng, key);
+  if (index != kNoCoreIdentifier) {
+    if (SourceDialectSpellsAsCanonical(source_dialect, index)) return {};
+    return {Kind::kDialectSpelling, index};
+  }
+  if (source_dialect == SourceDialect::kJsEng) return {};
+  // A spelling of this dialect that is not a canonical name.
+  index = source_dialect_view_internal::Lookup(source_dialect, key);
+  if (index != kNoCoreIdentifier) return {Kind::kCollision, index};
+  return {};
+}
+
+// The view applied to heap strings. These use per-isolate tables that are
+// built the first time they are needed, keyed by internalized string.
+
+// Returns the internalized property key that |string| names in
+// |source_dialect|.
+V8_EXPORT_PRIVATE Handle<String> SourceDialectToKey(Isolate* isolate,
+                                                    SourceDialect source_dialect,
+                                                    Handle<String> string);
+
+// Returns the internalized string that shows property key |key| in
+// |source_dialect|. If the key collides there, sets |*collision| to the core
+// identifier it would act as, and returns the key's name as it would be shown;
+// otherwise sets |*collision| to kNoCoreIdentifier.
+V8_EXPORT_PRIVATE Handle<String> SourceDialectToString(
+    Isolate* isolate, SourceDialect source_dialect, Handle<String> key,
+    CoreIdentifierIndex* collision);
+
+// Returns the internalized custom key of core identifier |index|.
+V8_EXPORT_PRIVATE Handle<String> SourceDialectCustomKey(
+    Isolate* isolate, CoreIdentifierIndex index);
+
+}  // namespace internal
+}  // namespace v8
+
+#endif  // V8_PARSING_SOURCE_DIALECT_VIEW_H_

@@ -21,6 +21,8 @@ namespace internal {
 using CoreIdentifierIndex = uint16_t;
 constexpr CoreIdentifierIndex kCoreIdentifierCount = 581;
 constexpr CoreIdentifierIndex kNoCoreIdentifier = 0xFFFF;
+// The length in bytes of the longest UTF-8 spelling in any dialect.
+constexpr size_t kCoreIdentifierMaxLength = 33;
 
 constexpr const char* kJsEngCoreIdentifierSpellings[] = {
     "AggregateError",

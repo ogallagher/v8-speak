@@ -429,6 +429,7 @@ v8_source_set("v8_unittests_sources") {
     "parser/preparser-unittest.cc",
     "parser/scanner-streams-unittest.cc",
     "parser/scanner-unittest.cc",
+    "parser/source-dialect-view-unittest.cc",
     "parser/scope-test-helper.h",
     "parser/unicode-helpers.cc",
     "parser/unicode-helpers.h",
