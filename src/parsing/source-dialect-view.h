@@ -2,6 +2,7 @@
 #define V8_PARSING_SOURCE_DIALECT_VIEW_H_
 
 #include <cstring>
+#include <vector>
 
 #include "src/base/strings.h"
 #include "src/base/vector.h"
@@ -39,7 +40,9 @@
 namespace v8 {
 namespace internal {
 
+class FixedArray;
 class Isolate;
+class JSReceiver;
 class String;
 
 // The first character of a custom key. It is a Unicode noncharacter, which
@@ -231,6 +234,42 @@ V8_EXPORT_PRIVATE Handle<String> SourceDialectToKey(Isolate* isolate,
 V8_EXPORT_PRIVATE Handle<String> SourceDialectToString(
     Isolate* isolate, SourceDialect source_dialect, Handle<String> key,
     CoreIdentifierIndex* collision);
+
+// The source_dialect_key_cache root caches SourceDialectResolveKey results
+// for receivers whose map and prototype chain determine them. It is empty
+// until first used, and emptied by full GCs. Each entry holds the receiver
+// map, the key as written (internalized), the dialect, the prototype chain
+// validity cell (or the valid sentinel Smi) and the resolved key.
+constexpr int kSourceDialectKeyCacheEntries = 256;
+constexpr uint32_t kSourceDialectKeyCacheDialectFactor = 0x9E3779B1u;
+constexpr int kSourceDialectKeyCacheMapOffset = 0;
+constexpr int kSourceDialectKeyCacheKeyOffset = 1;
+constexpr int kSourceDialectKeyCacheDialectOffset = 2;
+constexpr int kSourceDialectKeyCacheValidityCellOffset = 3;
+constexpr int kSourceDialectKeyCacheResultOffset = 4;
+constexpr int kSourceDialectKeyCacheEntrySize = 5;
+
+// Returns the entry index for the low 32 bits of a map's address, a key's
+// hash and a dialect. CodeStubAssembler code computes the same.
+constexpr uint32_t SourceDialectKeyCacheHash(uint32_t map_bits,
+                                             uint32_t key_hash,
+                                             uint32_t source_dialect) {
+  return ((map_bits >> kTaggedSizeLog2) ^ key_hash ^
+          (source_dialect * kSourceDialectKeyCacheDialectFactor)) &
+         (kSourceDialectKeyCacheEntries - 1);
+}
+
+// Returns a table of the builtin |objects|, for the native context's
+// source_dialect_builtin_objects: pairs of identity hash and object, sorted by
+// hash. Identity hashes do not depend on the hash seed, so the table needs no
+// rehashing when it is deserialized.
+V8_EXPORT_PRIVATE Handle<FixedArray> SourceDialectNewBuiltinObjects(
+    Isolate* isolate, const std::vector<Handle<JSReceiver>>& objects);
+
+// Returns whether |object| is in |table|, a table that
+// SourceDialectNewBuiltinObjects made, or undefined.
+V8_EXPORT_PRIVATE bool SourceDialectIsBuiltinObject(Object table,
+                                                    JSReceiver object);
 
 // Returns the property key that |key|, written in |source_dialect| code at a
 // property site whose meaning depends on |receiver|, stands for. A vocabulary

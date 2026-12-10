@@ -1,5 +1,6 @@
 #include "src/parsing/source-dialect-view.h"
 
+#include <algorithm>
 #include <vector>
 
 #include "src/base/bits.h"
@@ -197,23 +198,22 @@ CoreIdentifierIndex CanonicalNameIndex(Isolate* isolate, Handle<String> name) {
       chars.size());
 }
 
-// Returns whether |holder|'s own property |name|, which |it| found, is one
-// the engine defined.
-bool IsEngineDefined(Isolate* isolate, Handle<JSReceiver> holder,
-                     Handle<String> name, uint8_t categories,
-                     LookupIterator* it) {
-  // Properties of builtin objects. The global object also holds user
-  // globals, so only builtin global names count there.
+// Returns whether |holder| is a builtin object of its native context.
+bool IsBuiltinObject(Isolate* isolate, Handle<JSReceiver> holder) {
   Handle<NativeContext> native_context;
   if (!holder->GetCreationContext().ToHandle(&native_context)) {
     native_context = isolate->native_context();
   }
-  Object builtin_objects = native_context->source_dialect_builtin_objects();
-  if (builtin_objects.IsObjectHashSet() &&
-      ObjectHashSet::cast(builtin_objects).Has(isolate, holder) &&
-      (!holder->IsJSGlobalObject() || (categories & kCoreIdentifierGlobal))) {
-    return true;
-  }
+  return SourceDialectIsBuiltinObject(
+      native_context->source_dialect_builtin_objects(), *holder);
+}
+
+// Returns whether |holder|'s own property |name|, which |it| found, is one
+// the engine creates on objects of |holder|'s kind. The answer depends only
+// on |holder|'s map.
+bool IsEngineDefinedByKind(Isolate* isolate, Handle<JSReceiver> holder,
+                           Handle<String> name, uint8_t categories,
+                           LookupIterator* it) {
   // Native accessors: function name and length, array and string length,
   // error stack. Module namespace entries are user exports.
   if (it->state() == LookupIterator::ACCESSOR &&
@@ -237,7 +237,9 @@ bool IsEngineDefined(Isolate* isolate, Handle<JSReceiver> holder,
     return name->Equals(*factory->length_string()) ||
            name->Equals(*factory->callee_string());
   }
-  if (holder->IsJSArray()) {
+  Handle<NativeContext> native_context;
+  if (holder->IsJSArray() &&
+      holder->GetCreationContext().ToHandle(&native_context)) {
     Map map = holder->map();
     if (map == native_context->regexp_result_map() ||
         map == native_context->regexp_result_with_indices_map()) {
@@ -250,15 +252,56 @@ bool IsEngineDefined(Isolate* isolate, Handle<JSReceiver> holder,
   return false;
 }
 
-}  // namespace
+// Returns whether a receiver's resolution can be cached for its map: the map
+// determines its own properties, and changes to its prototype chain
+// invalidate the chain's validity cell.
+bool IsCacheableReceiver(HeapObject receiver) {
+  if (receiver.IsString()) return true;
+  if (!receiver.IsJSObject() || receiver.IsJSGlobalProxy() ||
+      receiver.IsJSGlobalObject()) {
+    return false;
+  }
+  Map map = receiver.map();
+  return !map.is_dictionary_map() && !map.has_named_interceptor() &&
+         !map.is_access_check_needed();
+}
 
-Handle<Object> SourceDialectResolveKey(Isolate* isolate,
-                                       Handle<Object> receiver,
-                                       Handle<Object> key,
-                                       SourceDialect source_dialect) {
-  if (source_dialect == SourceDialect::kJsEng || !key->IsString()) return key;
-  Handle<String> written =
-      isolate->factory()->InternalizeString(Handle<String>::cast(key));
+int KeyCacheIndex(Map map, Name key, SourceDialect source_dialect) {
+  return static_cast<int>(SourceDialectKeyCacheHash(
+      static_cast<uint32_t>(map.ptr()), key.hash(),
+      static_cast<uint32_t>(source_dialect)));
+}
+
+// Records that |key|, in |source_dialect| code, stands for |result| on
+// receivers with |map|, while |validity_cell| is valid.
+void AddToKeyCache(Isolate* isolate, Handle<Map> map, Handle<String> key,
+                   SourceDialect source_dialect, Handle<Object> validity_cell,
+                   Handle<Object> result) {
+  Handle<FixedArray> cache(isolate->heap()->source_dialect_key_cache(),
+                           isolate);
+  if (cache->length() == 0) {
+    cache = isolate->factory()->NewFixedArray(
+        kSourceDialectKeyCacheEntries * kSourceDialectKeyCacheEntrySize,
+        AllocationType::kOld);
+    isolate->heap()->SetSourceDialectKeyCache(*cache);
+  }
+  int entry = KeyCacheIndex(*map, *key, source_dialect) *
+              kSourceDialectKeyCacheEntrySize;
+  cache->set(entry + kSourceDialectKeyCacheMapOffset, *map);
+  cache->set(entry + kSourceDialectKeyCacheKeyOffset, *key);
+  cache->set(entry + kSourceDialectKeyCacheDialectOffset,
+             Smi::FromInt(static_cast<int>(source_dialect)));
+  cache->set(entry + kSourceDialectKeyCacheValidityCellOffset, *validity_cell);
+  cache->set(entry + kSourceDialectKeyCacheResultOffset, *result);
+}
+
+// Resolves |written| on |receiver|; see SourceDialectResolveKey. Sets
+// |*by_map| to whether the result is the same for every receiver with
+// |receiver|'s map and prototype chain.
+Handle<String> ResolveWrittenKey(Isolate* isolate, Handle<Object> receiver,
+                                 Handle<String> written,
+                                 SourceDialect source_dialect, bool* by_map) {
+  *by_map = true;
   Object value;
   if (!Lookup(isolate, source_dialect, TableKind::kToKey, written, &value)) {
     return written;
@@ -271,7 +314,10 @@ Handle<Object> SourceDialectResolveKey(Isolate* isolate,
   uint8_t categories = CoreIdentifierCategories(index);
   if (categories & kCoreIdentifierProtocol) return core_key;
 
-  if (receiver->IsNullOrUndefined(isolate)) return written;
+  if (receiver->IsNullOrUndefined(isolate)) {
+    *by_map = false;
+    return written;
+  }
   Handle<JSReceiver> start;
   if (receiver->IsJSReceiver()) {
     start = Handle<JSReceiver>::cast(receiver);
@@ -280,7 +326,9 @@ Handle<Object> SourceDialectResolveKey(Isolate* isolate,
         canonical->Equals(*isolate->factory()->length_string())) {
       return core_key;
     }
-    // A primitive's properties are on the prototype of its wrapper.
+    // A primitive's properties are on the prototype of its wrapper, which
+    // its map does not determine.
+    *by_map = false;
     Map root_map =
         receiver->IsSmi()
             ? isolate->native_context()->number_function().initial_map()
@@ -301,11 +349,87 @@ Handle<Object> SourceDialectResolveKey(Isolate* isolate,
         it.state() != LookupIterator::ACCESSOR) {
       continue;
     }
-    if (IsEngineDefined(isolate, holder, canonical, categories, &it)) {
+    if (IsEngineDefinedByKind(isolate, holder, canonical, categories, &it)) {
+      return core_key;
+    }
+    // Whether the holder is a builtin object depends on its identity. The
+    // receiver's map does not determine that, but its prototypes are fixed
+    // while the chain's validity cell is valid.
+    if (holder.is_identical_to(receiver)) *by_map = false;
+    // The global object also holds user globals, so only builtin global
+    // names count there.
+    if (IsBuiltinObject(isolate, holder) &&
+        (!holder->IsJSGlobalObject() || (categories & kCoreIdentifierGlobal))) {
       return core_key;
     }
   }
   return written;
+}
+
+}  // namespace
+
+Handle<FixedArray> SourceDialectNewBuiltinObjects(
+    Isolate* isolate, const std::vector<Handle<JSReceiver>>& objects) {
+  std::vector<std::pair<int, Handle<JSReceiver>>> entries;
+  entries.reserve(objects.size());
+  for (Handle<JSReceiver> object : objects) {
+    entries.emplace_back(object->GetOrCreateIdentityHash(isolate).value(),
+                         object);
+  }
+  std::sort(entries.begin(), entries.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+  Handle<FixedArray> table = isolate->factory()->NewFixedArray(
+      static_cast<int>(entries.size()) * 2, AllocationType::kOld);
+  for (size_t i = 0; i < entries.size(); i++) {
+    table->set(static_cast<int>(2 * i), Smi::FromInt(entries[i].first));
+    table->set(static_cast<int>(2 * i + 1), *entries[i].second);
+  }
+  return table;
+}
+
+bool SourceDialectIsBuiltinObject(Object table, JSReceiver object) {
+  if (!table.IsFixedArray()) return false;
+  Object hash_object = object.GetIdentityHash();
+  if (!hash_object.IsSmi()) return false;
+  int hash = Smi::ToInt(hash_object);
+  FixedArray entries = FixedArray::cast(table);
+  // The first entry whose hash is not less than |hash|.
+  int low = 0;
+  int high = entries.length() / 2;
+  while (low < high) {
+    int middle = low + (high - low) / 2;
+    if (Smi::ToInt(entries.get(2 * middle)) < hash) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  for (int i = low; i < entries.length() / 2 &&
+                    Smi::ToInt(entries.get(2 * i)) == hash;
+       i++) {
+    if (entries.get(2 * i + 1) == object) return true;
+  }
+  return false;
+}
+
+Handle<Object> SourceDialectResolveKey(Isolate* isolate,
+                                       Handle<Object> receiver,
+                                       Handle<Object> key,
+                                       SourceDialect source_dialect) {
+  if (source_dialect == SourceDialect::kJsEng || !key->IsString()) return key;
+  Handle<String> written =
+      isolate->factory()->InternalizeString(Handle<String>::cast(key));
+  bool by_map;
+  Handle<String> result =
+      ResolveWrittenKey(isolate, receiver, written, source_dialect, &by_map);
+  if (by_map && receiver->IsHeapObject() &&
+      IsCacheableReceiver(HeapObject::cast(*receiver))) {
+    Handle<Map> map(HeapObject::cast(*receiver).map(), isolate);
+    AddToKeyCache(isolate, map, written, source_dialect,
+                  Map::GetOrCreatePrototypeChainValidityCell(map, isolate),
+                  result);
+  }
+  return result;
 }
 
 Handle<String> SourceDialectToKey(Isolate* isolate,

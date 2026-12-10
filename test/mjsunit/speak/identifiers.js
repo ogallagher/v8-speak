@@ -375,6 +375,29 @@ o.name = 'n';
   check();
 }
 
+// Resolutions follow changes to the prototype chain.
+{
+  const lee = evalWithDialect('js-spa', `(o) => o.longitud`);
+  const pega = evalWithDialect('js-spa', `(o) => o.pega`);
+  const proto = {};
+  const o = Object.create(proto);
+  o.longitud = 'escrito';
+  for (let i = 0; i < 3; i++) assertEquals('escrito', lee(o));
+  Object.setPrototypeOf(proto, Array.prototype);
+  // Array.prototype.length
+  assertEquals(0, lee(o));
+
+  const push = Array.prototype.push;
+  for (let i = 0; i < 3; i++) assertSame(push, pega([]));
+  delete Array.prototype.push;
+  try {
+    assertEquals(undefined, pega([]));
+  } finally {
+    Array.prototype.push = push;
+  }
+  assertSame(push, pega([]));
+}
+
 // Static class members named after properties of functions override them.
 {
   const C = evalWithDialect('js-spa', `

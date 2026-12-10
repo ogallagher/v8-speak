@@ -3912,7 +3912,7 @@ void BytecodeGenerator::BuildDialectKey(Register object,
       .LoadLiteral(
           Smi::FromInt(static_cast<int>(info()->flags().source_dialect())))
       .StoreAccumulatorInRegister(args[2])
-      .CallRuntime(Runtime::kSourceDialectKey, args);
+      .CallRuntime(Runtime::kInlineSourceDialectKey, args);
   if (dynamic) {
     builder()
         ->Jump(&done)

@@ -104,6 +104,7 @@ When debugging issues in Torque code, inspect the generated C++ files in `out/<b
 - Always follow the style conventions used in code surrounding your changes.
 - Otherwise, follow [Chromium's C++ style guide](https://chromium.googlesource.com/chromium/src/+/main/styleguide/styleguide.md).
 - Format changes with `git cl format` (from depot_tools).
+- Don't add a copyright header comment (`Copyright <year> the V8 project authors...`) to new files, including generated ones; [LICENSE](LICENSE) is the legal source. Leave existing headers as they are.
 - Commit messages follow the style in this branch's `git log`: a short summary followed by the GitHub issue numbers it relates to (e.g. `#4`). The upstream V8 format (`[component]:` prefix, `Bug:` crbug line) does not apply.
 
 ## Common pitfalls and best practices

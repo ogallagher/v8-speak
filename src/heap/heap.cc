@@ -2573,6 +2573,9 @@ void Heap::MarkCompactEpilogue() {
 void Heap::MarkCompactPrologue() {
   TRACE_GC(tracer(), GCTracer::Scope::MC_PROLOGUE);
   isolate_->descriptor_lookup_cache()->Clear();
+  // The source dialect key cache holds maps strongly; dropping it lets them
+  // die.
+  SetSourceDialectKeyCache(ReadOnlyRoots(this).empty_fixed_array());
   RegExpResultsCache::Clear(string_split_cache());
   RegExpResultsCache::Clear(regexp_multiple_cache());
 

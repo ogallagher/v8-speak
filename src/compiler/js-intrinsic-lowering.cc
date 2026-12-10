@@ -44,6 +44,8 @@ Reduction JSIntrinsicLowering::Reduce(Node* node) {
   switch (f->function_id) {
     case Runtime::kInlineCopyDataProperties:
       return ReduceCopyDataProperties(node);
+    case Runtime::kInlineSourceDialectKey:
+      return ReduceSourceDialectKey(node);
     case Runtime::kInlineCopyDataPropertiesWithExcludedPropertiesOnStack:
       return ReduceCopyDataPropertiesWithExcludedPropertiesOnStack(node);
     case Runtime::kInlineCreateIterResultObject:
@@ -89,6 +91,11 @@ Reduction JSIntrinsicLowering::Reduce(Node* node) {
 Reduction JSIntrinsicLowering::ReduceCopyDataProperties(Node* node) {
   return Change(
       node, Builtins::CallableFor(isolate(), Builtin::kCopyDataProperties), 0);
+}
+
+Reduction JSIntrinsicLowering::ReduceSourceDialectKey(Node* node) {
+  return Change(
+      node, Builtins::CallableFor(isolate(), Builtin::kSourceDialectKey), 0);
 }
 
 Reduction

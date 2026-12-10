@@ -176,6 +176,10 @@ void Heap::SetSourceDialectViewTables(FixedArray tables) {
   roots_table()[RootIndex::kSourceDialectViewTables] = tables.ptr();
 }
 
+void Heap::SetSourceDialectKeyCache(FixedArray cache) {
+  roots_table()[RootIndex::kSourceDialectKeyCache] = cache.ptr();
+}
+
 void Heap::SetMessageListeners(TemplateList value) {
   roots_table()[RootIndex::kMessageListeners] = value.ptr();
 }

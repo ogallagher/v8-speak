@@ -280,8 +280,8 @@ enum ContextLookupFlags {
   V(SCRIPT_CONTEXT_TABLE_INDEX, ScriptContextTable, script_context_table)      \
   V(SCRIPT_EXECUTION_CALLBACK_INDEX, Object, script_execution_callback)        \
   V(SECURITY_TOKEN_INDEX, Object, security_token)                              \
-  /* ObjectHashSet of the objects bootstrapping created, or undefined; see  */ \
-  /* SourceDialectResolveKey. */                                              \
+  /* Table of the objects bootstrapping created, or undefined; see */          \
+  /* SourceDialectNewBuiltinObjects. */                                        \
   V(SOURCE_DIALECT_BUILTIN_OBJECTS_INDEX, Object,                              \
     source_dialect_builtin_objects)                                            \
   V(SERIALIZED_OBJECTS, FixedArray, serialized_objects)                        \

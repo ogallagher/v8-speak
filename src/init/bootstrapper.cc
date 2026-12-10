@@ -78,6 +78,7 @@
 #include "src/objects/slots-inl.h"
 #include "src/objects/swiss-name-dictionary-inl.h"
 #include "src/objects/templates.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/snapshot/snapshot.h"
 #include "src/zone/zone-hashmap.h"
 
@@ -6389,13 +6390,15 @@ void Genesis::CollectSourceDialectBuiltinObjects() {
   // Walks the objects reachable from the global object and the native
   // context's slots, through prototypes, data property values and accessor
   // functions.
-  Handle<ObjectHashSet> objects = ObjectHashSet::New(isolate(), 4096);
+  Handle<ObjectHashSet> visited = ObjectHashSet::New(isolate(), 4096);
+  std::vector<Handle<JSReceiver>> objects;
   std::vector<Handle<JSReceiver>> worklist;
   auto visit = [&](Object object) {
     if (!object.IsJSReceiver()) return;
     Handle<JSReceiver> receiver(JSReceiver::cast(object), isolate());
-    if (objects->Has(isolate(), receiver)) return;
-    objects = ObjectHashSet::Add(isolate(), objects, receiver);
+    if (visited->Has(isolate(), receiver)) return;
+    visited = ObjectHashSet::Add(isolate(), visited, receiver);
+    objects.push_back(receiver);
     worklist.push_back(receiver);
   };
   visit(native_context()->global_object());
@@ -6427,16 +6430,24 @@ void Genesis::CollectSourceDialectBuiltinObjects() {
       }
     }
   }
-  native_context()->set_source_dialect_builtin_objects(*objects);
+  native_context()->set_source_dialect_builtin_objects(
+      *SourceDialectNewBuiltinObjects(isolate(), objects));
 }
 
 void Genesis::RecordSourceDialectGlobalObject(
     Handle<JSGlobalObject> global_object) {
-  Handle<Object> objects(native_context()->source_dialect_builtin_objects(),
-                         isolate());
-  if (!objects->IsObjectHashSet()) return;
-  native_context()->set_source_dialect_builtin_objects(*ObjectHashSet::Add(
-      isolate(), Handle<ObjectHashSet>::cast(objects), global_object));
+  Object table = native_context()->source_dialect_builtin_objects();
+  if (!table.IsFixedArray()) return;
+  HandleScope scope(isolate());
+  Handle<FixedArray> entries(FixedArray::cast(table), isolate());
+  std::vector<Handle<JSReceiver>> objects;
+  objects.reserve(entries->length() / 2 + 1);
+  for (int i = 1; i < entries->length(); i += 2) {
+    objects.emplace_back(JSReceiver::cast(entries->get(i)), isolate());
+  }
+  objects.push_back(global_object);
+  native_context()->set_source_dialect_builtin_objects(
+      *SourceDialectNewBuiltinObjects(isolate(), objects));
 }
 
 bool Genesis::ConfigureGlobalObject(

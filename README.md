@@ -96,7 +96,7 @@ Other property names are resolved on the receiver when the code runs, in member 
 
 String values, template strings and private names are never converted.
 
-Not handled yet ([#11](https://github.com/ogallagher/v8-speak/issues/11)): receiver-dependent names in class members of subclasses of builtins, `super` access and for-in; names in `with` blocks, and global names that sloppy direct eval code shadows; keys listed by builtins (`Object.keys`, `JSON.stringify`); builtin function `.name` values; and collisions, where a custom name of one dialect would act as a core name in another. Receiver-dependent names are resolved by a runtime call on every access for now, without inline caching.
+Not handled yet ([#11](https://github.com/ogallagher/v8-speak/issues/11)): receiver-dependent names in class members of subclasses of builtins, `super` access and for-in; names in `with` blocks, and global names that sloppy direct eval code shadows; keys listed by builtins (`Object.keys`, `JSON.stringify`); builtin function `.name` values; and collisions, where a custom name of one dialect would act as a core name in another. Receiver-dependent names are resolved through a cache keyed by the receiver's map; optimized code does not yet fold them into constants.
 
 # Compile
 

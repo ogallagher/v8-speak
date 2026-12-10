@@ -350,6 +350,8 @@ class Symbol;
   V(HeapObject, locals_block_list_cache, DebugLocalsBlockListCache)         \
   /* Source dialect view tables, built on first use */                      \
   V(FixedArray, source_dialect_view_tables, SourceDialectViewTables)        \
+  /* Resolved dialect name keys, allocated on first use, cleared by GC */   \
+  V(FixedArray, source_dialect_key_cache, SourceDialectKeyCache)            \
   IF_WASM(V, HeapObject, active_continuation, ActiveContinuation)           \
   IF_WASM(V, HeapObject, active_suspender, ActiveSuspender)                 \
   IF_WASM(V, WeakArrayList, js_to_wasm_wrappers, JSToWasmWrappers)          \
