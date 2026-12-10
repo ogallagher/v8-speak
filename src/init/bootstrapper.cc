@@ -37,6 +37,8 @@
 #include "src/objects/arguments.h"
 #include "src/objects/function-kind.h"
 #include "src/objects/hash-table-inl.h"
+#include "src/objects/keys.h"
+#include "src/objects/lookup.h"
 #ifdef V8_INTL_SUPPORT
 #include "src/objects/intl-objects.h"
 #endif  // V8_INTL_SUPPORT
@@ -253,6 +255,11 @@ class Genesis {
 
   bool InstallABunchOfRandomThings();
   bool InstallExtrasBindings();
+  // Records the objects created so far, which are the builtin objects, in
+  // the native context; see SourceDialectResolveKey.
+  void CollectSourceDialectBuiltinObjects();
+  // Adds a global object that replaced the deserialized one to those objects.
+  void RecordSourceDialectGlobalObject(Handle<JSGlobalObject> global_object);
 
   Handle<JSFunction> InstallTypedArray(const char* name,
                                        ElementsKind elements_kind,
@@ -6378,6 +6385,60 @@ bool Genesis::InstallExtension(Isolate* isolate,
   return true;
 }
 
+void Genesis::CollectSourceDialectBuiltinObjects() {
+  // Walks the objects reachable from the global object and the native
+  // context's slots, through prototypes, data property values and accessor
+  // functions.
+  Handle<ObjectHashSet> objects = ObjectHashSet::New(isolate(), 4096);
+  std::vector<Handle<JSReceiver>> worklist;
+  auto visit = [&](Object object) {
+    if (!object.IsJSReceiver()) return;
+    Handle<JSReceiver> receiver(JSReceiver::cast(object), isolate());
+    if (objects->Has(isolate(), receiver)) return;
+    objects = ObjectHashSet::Add(isolate(), objects, receiver);
+    worklist.push_back(receiver);
+  };
+  visit(native_context()->global_object());
+  for (int i = 0; i < Context::NATIVE_CONTEXT_SLOTS; i++) {
+    visit(native_context()->get(i));
+  }
+  while (!worklist.empty()) {
+    Handle<JSReceiver> receiver = worklist.back();
+    worklist.pop_back();
+    visit(receiver->map().prototype());
+    if (!receiver->IsJSObject() || receiver->IsJSGlobalProxy()) continue;
+    Handle<FixedArray> keys =
+        KeyAccumulator::GetKeys(isolate(), receiver, KeyCollectionMode::kOwnOnly,
+                                ALL_PROPERTIES, GetKeysConversion::kKeepNumbers,
+                                /*is_for_in=*/false, /*skip_indices=*/true)
+            .ToHandleChecked();
+    for (int i = 0; i < keys->length(); i++) {
+      Handle<Name> key(Name::cast(keys->get(i)), isolate());
+      LookupIterator it(isolate(), receiver, key, receiver,
+                        LookupIterator::OWN_SKIP_INTERCEPTOR);
+      if (it.state() == LookupIterator::DATA) {
+        visit(*it.GetDataValue());
+      } else if (it.state() == LookupIterator::ACCESSOR) {
+        Handle<Object> accessors = it.GetAccessors();
+        if (accessors->IsAccessorPair()) {
+          visit(AccessorPair::cast(*accessors).getter());
+          visit(AccessorPair::cast(*accessors).setter());
+        }
+      }
+    }
+  }
+  native_context()->set_source_dialect_builtin_objects(*objects);
+}
+
+void Genesis::RecordSourceDialectGlobalObject(
+    Handle<JSGlobalObject> global_object) {
+  Handle<Object> objects(native_context()->source_dialect_builtin_objects(),
+                         isolate());
+  if (!objects->IsObjectHashSet()) return;
+  native_context()->set_source_dialect_builtin_objects(*ObjectHashSet::Add(
+      isolate(), Handle<ObjectHashSet>::cast(objects), global_object));
+}
+
 bool Genesis::ConfigureGlobalObject(
     v8::Local<v8::ObjectTemplate> global_proxy_template) {
   Handle<JSObject> global_proxy(native_context()->global_proxy(), isolate());
@@ -6680,6 +6741,7 @@ Genesis::Genesis(
       Handle<JSGlobalObject> global_object =
           CreateNewGlobals(global_proxy_template, global_proxy);
       HookUpGlobalObject(global_object);
+      RecordSourceDialectGlobalObject(global_object);
       if (!ConfigureGlobalObject(global_proxy_template)) return;
     } else {
       // The global proxy needs to be integrated into the native context.
@@ -6713,6 +6775,7 @@ Genesis::Genesis(
     if (!InstallABunchOfRandomThings()) return;
     if (!InstallExtrasBindings()) return;
     if (!ConfigureGlobalObject(global_proxy_template)) return;
+    CollectSourceDialectBuiltinObjects();
 
     if (v8_flags.profile_deserialization) {
       double ms = timer.Elapsed().InMillisecondsF();

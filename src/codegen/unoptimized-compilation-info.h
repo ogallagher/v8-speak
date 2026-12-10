@@ -88,7 +88,7 @@ class V8_EXPORT_PRIVATE UnoptimizedCompilationInfo final {
 
  private:
   // Compilation flags.
-  const UnoptimizedCompileFlags flags_;
+  UnoptimizedCompileFlags flags_;
 
   // For dispatching eager compilation of lazily compiled functions.
   LazyCompileDispatcher* dispatcher_;

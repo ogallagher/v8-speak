@@ -378,6 +378,7 @@ bool DebugEvaluate::IsSideEffectFreeIntrinsic(Runtime::FunctionId id) {
   V(ObjectEntriesSkipFastPath)                \
   V(ObjectHasOwnProperty)                     \
   V(ObjectKeys)                               \
+  V(SourceDialectKey)                         \
   V(ObjectValues)                             \
   V(ObjectValuesSkipFastPath)                 \
   V(ObjectGetOwnPropertyNames)                \

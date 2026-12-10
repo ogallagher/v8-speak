@@ -1175,10 +1175,15 @@ class PreParser : public ParserBase<PreParser> {
   PreParserIdentifier ViewPropertyName(const PreParserIdentifier& identifier,
                                        uint8_t categories) const;
 
-  V8_INLINE PreParserExpression ViewConstantKey(const PreParserExpression& key,
-                                                uint8_t categories) const {
+  V8_INLINE PreParserExpression
+  ViewConstantKey(const PreParserExpression& key) const {
     return key;
   }
+
+  // Dialect names matter only to the generated code.
+  V8_INLINE void MarkDialectName(const PreParserExpression& key,
+                                 const PreParserIdentifier& name,
+                                 const PreParserIdentifier& key_name) const {}
 
   // Function names are not observable in preparsed code.
   V8_INLINE PreParserIdentifier WrittenIdentifier() const {

@@ -232,6 +232,19 @@ V8_EXPORT_PRIVATE Handle<String> SourceDialectToString(
     Isolate* isolate, SourceDialect source_dialect, Handle<String> key,
     CoreIdentifierIndex* collision);
 
+// Returns the property key that |key|, written in |source_dialect| code at a
+// property site whose meaning depends on |receiver|, stands for. A vocabulary
+// word stands for its core identifier where the core identifier's canonical
+// name is a property the engine defined on |receiver| or its prototype chain
+// (a property of a builtin object, a native accessor, a property of functions,
+// or a property the engine creates on errors, regexps, arguments objects and
+// match results), and always for language protocol names. Elsewhere, and for
+// keys that are not vocabulary words, returns |key|. Numbers and symbols pass
+// through.
+V8_EXPORT_PRIVATE Handle<Object> SourceDialectResolveKey(
+    Isolate* isolate, Handle<Object> receiver, Handle<Object> key,
+    SourceDialect source_dialect);
+
 // Returns the internalized custom key of core identifier |index|.
 V8_EXPORT_PRIVATE Handle<String> SourceDialectCustomKey(
     Isolate* isolate, CoreIdentifierIndex index);

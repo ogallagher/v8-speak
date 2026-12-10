@@ -712,6 +712,7 @@ void Parser::PostProcessParseResult(IsolateT* isolate, ParseInfo* info,
 
   info->set_literal(literal);
   info->set_language_mode(literal->language_mode());
+  info->set_source_dialect(scanner()->source_dialect());
   if (info->flags().is_eval()) {
     info->set_allow_eval_cache(allow_eval_cache());
   }

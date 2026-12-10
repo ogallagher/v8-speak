@@ -88,13 +88,15 @@ A canonical name that a dialect spells differently is a custom name in that dial
 Names that the parser can place are converted when the script is parsed. [src/parsing/identifiers/categories.txt](src/parsing/identifiers/categories.txt) says which names are core where:
 
 - bindings: references that resolve to the global scope, and script-level declarations, use the names of builtin globals; locals, parameters, module bindings and labels are as written. The dialect spellings of `arguments` and `eval` are always the canonical names, since they have syntactic meaning.
-- property keys: language protocol names (`then`, `next`, `value`, descriptor fields, Proxy traps, ...) and `Object.prototype` names, in member access, object and class literal keys, destructuring keys and constant string keys (`o['valor']`, `'valor' in o`); on class constructors, also the properties of functions (`static nombre() {}`).
+- property keys: language protocol names (`then`, `next`, `value`, descriptor fields, Proxy traps, ...) in every property position: member access, object and class literal keys, destructuring keys and constant string keys (`o['valor']`, `'valor' in o`). Object and class literal keys also convert `Object.prototype` names (`aCadena() {}`), and static class keys the properties of functions (`static nombre() {}`).
 - module export names are as written, except `default` and language protocol names, since they are keys of namespace objects.
 - user function names are as written (`función argumentos() {}` is named `argumentos`).
 
+Other property names are resolved on the receiver when the code runs, in member access, destructuring, `in`, `delete` and keys computed at runtime (`o[k]`). A word is the core name where the receiver or its prototype chain has an engine-defined property of that name: a property of a builtin object, or one the engine creates on builtin instances (function `name` and `length`, array and string `length`, error `message`, ...). So in js-spa, `Arreglo.desde` is `Array.from`, `f.nombre` is the function's name and `arr.longitud` the array's length, while on plain data and null-prototype objects `longitud` is as written. Object literals store such words as written.
+
 String values, template strings and private names are never converted.
 
-Not handled yet ([#11](https://github.com/ogallagher/v8-speak/issues/11)): property names whose meaning depends on the receiver (`Arreglo.desde`, `f.nombre`, `arr.longitud`), which are as written for now; names in `with` blocks, and global names that sloppy direct eval code shadows; keys computed at runtime (`o[k]`); keys listed by builtins (`Object.keys`, `JSON.stringify`); builtin function `.name` values; and collisions, where a custom name of one dialect would act as a core name in another.
+Not handled yet ([#11](https://github.com/ogallagher/v8-speak/issues/11)): receiver-dependent names in class members of subclasses of builtins, `super` access and for-in; names in `with` blocks, and global names that sloppy direct eval code shadows; keys listed by builtins (`Object.keys`, `JSON.stringify`); builtin function `.name` values; and collisions, where a custom name of one dialect would act as a core name in another. Receiver-dependent names are resolved by a runtime call on every access for now, without inline caching.
 
 # Compile
 

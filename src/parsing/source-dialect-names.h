@@ -83,20 +83,34 @@ class SourceDialectNames {
 // are. The view is not idempotent (js-spa "nombre" becomes "name", which would
 // become a custom key), so it must be applied at most once to each name read
 // from the source.
+inline SourceDialectView SourceDialectViewOf(SourceDialect source_dialect,
+                                             const AstRawString* name) {
+  return name->is_one_byte()
+             ? SourceDialectToKey(source_dialect,
+                                  base::Vector<const uint8_t>(name->raw_data(),
+                                                              name->length()))
+             : SourceDialectToKey(
+                   source_dialect,
+                   base::Vector<const uint16_t>(
+                       reinterpret_cast<const uint16_t*>(name->raw_data()),
+                       name->length()));
+}
+
+// Returns whether |name|, as read from source in |source_dialect|, is a
+// vocabulary word: a spelling of a core identifier, or a canonical name that
+// the dialect spells differently.
+inline bool SourceDialectIsVocabularyWord(SourceDialect source_dialect,
+                                          const AstRawString* name) {
+  SourceDialectView::Kind kind = SourceDialectViewOf(source_dialect, name).kind;
+  return kind == SourceDialectView::Kind::kCanonicalName ||
+         kind == SourceDialectView::Kind::kCustomKey;
+}
+
 inline const AstRawString* SourceDialectViewName(
     AstValueFactory* ast_value_factory, SourceDialect source_dialect,
     const AstRawString* name, uint8_t categories) {
   using Kind = SourceDialectView::Kind;
-  SourceDialectView view =
-      name->is_one_byte()
-          ? SourceDialectToKey(source_dialect,
-                               base::Vector<const uint8_t>(name->raw_data(),
-                                                           name->length()))
-          : SourceDialectToKey(
-                source_dialect,
-                base::Vector<const uint16_t>(
-                    reinterpret_cast<const uint16_t*>(name->raw_data()),
-                    name->length()));
+  SourceDialectView view = SourceDialectViewOf(source_dialect, name);
   if (view.kind != Kind::kCanonicalName && view.kind != Kind::kCustomKey) {
     return name;
   }

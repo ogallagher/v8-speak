@@ -893,6 +893,16 @@ class ParserBase {
                                  categories);
   }
 
+  // Whether |name|, a property key as written that no static rule converted,
+  // is a vocabulary word, whose meaning depends on the receiver: a dialect
+  // name (see Literal::is_dialect_name).
+  bool IsDialectName(const AstRawString* name) const {
+    if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng)) {
+      return false;
+    }
+    return SourceDialectIsVocabularyWord(scanner()->source_dialect(), name);
+  }
+
   // Returns the binding name that |name|, as read from the source, stands for.
   // Binding names are as written, except:
   //  - the dialect spellings of "eval" and "arguments", which have syntactic
@@ -1909,10 +1919,12 @@ ParserBase<Impl>::ParsePropertyOrPrivatePropertyName() {
   Token::Value next = Next();
   if (V8_LIKELY(Token::IsPropertyName(next))) {
     name = impl()->GetSymbol();
-    key = factory()->NewStringLiteral(
-        impl()->ViewPropertyName(
-            name, kCoreIdentifierProtocol | kCoreIdentifierObjectPrototype),
-        pos);
+    // Language protocol names are core on every receiver; other vocabulary
+    // words are dialect names.
+    IdentifierT key_name =
+        impl()->ViewPropertyName(name, kCoreIdentifierProtocol);
+    key = factory()->NewStringLiteral(key_name, pos);
+    impl()->MarkDialectName(key, name, key_name);
   } else if (next == Token::PRIVATE_NAME) {
     // In the case of a top level function, we completely skip
     // analysing it's scope, meaning, we don't have a chance to
@@ -2509,12 +2521,18 @@ typename ParserBase<Impl>::ExpressionT ParserBase<Impl>::ParseProperty(
   impl()->PushLiteralName(prop_info->name);
   if (is_array_index) return factory()->NewNumberLiteral(index, pos);
   // Private names are not property keys.
-  return factory()->NewStringLiteral(
-      prop_info->is_private
-          ? prop_info->name
-          : impl()->ViewPropertyName(prop_info->name,
-                                     prop_info->key_categories()),
-      pos);
+  if (prop_info->is_private) {
+    return factory()->NewStringLiteral(prop_info->name, pos);
+  }
+  IdentifierT key_name =
+      impl()->ViewPropertyName(prop_info->name, prop_info->key_categories());
+  ExpressionT key = factory()->NewStringLiteral(key_name, pos);
+  // Object literals store dialect names as written; destructuring patterns
+  // resolve them on the value.
+  if (prop_info->position == PropertyPosition::kObjectLiteral) {
+    impl()->MarkDialectName(key, prop_info->name, key_name);
+  }
+  return key;
 }
 
 template <typename Impl>
@@ -3392,10 +3410,7 @@ ParserBase<Impl>::ParseBinaryContinuation(ExpressionT x, int prec, int prec1) {
           case Token::NE_STRICT: cmp = Token::EQ_STRICT; break;
           default: break;
         }
-        if (op == Token::IN) {
-          x = impl()->ViewConstantKey(
-              x, kCoreIdentifierProtocol | kCoreIdentifierObjectPrototype);
-        }
+        if (op == Token::IN) x = impl()->ViewConstantKey(x);
         x = factory()->NewCompareOperation(cmp, x, y, pos);
         if (cmp != op) {
           // The comparison was negated - add a NOT.
@@ -3667,9 +3682,8 @@ ParserBase<Impl>::ParseLeftHandSideContinuation(ExpressionT result) {
         Consume(Token::LBRACK);
         int pos = position();
         AcceptINScope scope(this, true);
-        ExpressionT index = impl()->ViewConstantKey(
-            ParseExpressionCoverGrammar(),
-            kCoreIdentifierProtocol | kCoreIdentifierObjectPrototype);
+        ExpressionT index =
+            impl()->ViewConstantKey(ParseExpressionCoverGrammar());
         result = factory()->NewProperty(result, index, pos, is_optional);
         Expect(Token::RBRACK);
         break;
@@ -4008,9 +4022,8 @@ ParserBase<Impl>::DoParseMemberExpressionContinuation(ExpressionT expression) {
         Consume(Token::LBRACK);
         int pos = position();
         AcceptINScope scope(this, true);
-        ExpressionT index = impl()->ViewConstantKey(
-            ParseExpressionCoverGrammar(),
-            kCoreIdentifierProtocol | kCoreIdentifierObjectPrototype);
+        ExpressionT index =
+            impl()->ViewConstantKey(ParseExpressionCoverGrammar());
         expression = factory()->NewProperty(expression, index, pos);
         impl()->PushPropertyName(index);
         Expect(Token::RBRACK);

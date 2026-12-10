@@ -249,6 +249,13 @@ class BytecodeGenerator final : public AstVisitor<BytecodeGenerator> {
       ObjectLiteral* pattern, Token::Value op,
       LookupHoistingMode lookup_hoisting_mode);
 
+  // Whether the property key |key| must be resolved on its receiver, as a
+  // dialect name or a dynamic key of a dialect other than js-eng.
+  bool NeedsDialectKey(const Expression* key) const;
+  // Replaces the key |key| in the accumulator with the key it stands for on
+  // |object| (Runtime_SourceDialectKey), if NeedsDialectKey.
+  void BuildDialectKey(Register object, const Expression* key);
+
   void BuildLoadNamedProperty(const Expression* object_expr, Register object,
                               const AstRawString* name);
   void BuildSetNamedProperty(const Expression* object_expr, Register object,

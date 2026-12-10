@@ -3886,6 +3886,42 @@ void BytecodeGenerator::BuildVariableAssignment(
   }
 }
 
+bool BytecodeGenerator::NeedsDialectKey(const Expression* key) const {
+  if (V8_LIKELY(info()->flags().source_dialect() == SourceDialect::kJsEng)) {
+    return false;
+  }
+  return key->IsDialectName() || !key->IsLiteral();
+}
+
+void BytecodeGenerator::BuildDialectKey(Register object,
+                                        const Expression* key) {
+  if (!NeedsDialectKey(key)) return;
+  RegisterAllocationScope register_scope(this);
+  RegisterList args = register_allocator()->NewRegisterList(3);
+  builder()->StoreAccumulatorInRegister(args[1]);
+  // Only string keys can be dialect names.
+  bool dynamic = !key->IsDialectName();
+  BytecodeLabel not_string, done;
+  if (dynamic) {
+    builder()
+        ->CompareTypeOf(TestTypeOfFlags::LiteralFlag::kString)
+        .JumpIfFalse(ToBooleanMode::kAlreadyBoolean, &not_string);
+  }
+  builder()
+      ->MoveRegister(object, args[0])
+      .LoadLiteral(
+          Smi::FromInt(static_cast<int>(info()->flags().source_dialect())))
+      .StoreAccumulatorInRegister(args[2])
+      .CallRuntime(Runtime::kSourceDialectKey, args);
+  if (dynamic) {
+    builder()
+        ->Jump(&done)
+        .Bind(&not_string)
+        .LoadAccumulatorWithRegister(args[1])
+        .Bind(&done);
+  }
+}
+
 void BytecodeGenerator::BuildLoadNamedProperty(const Expression* object_expr,
                                                Register object,
                                                const AstRawString* name) {
@@ -3997,7 +4033,15 @@ BytecodeGenerator::AssignmentLhsData BytecodeGenerator::PrepareAssignmentLhs(
     case KEYED_PROPERTY: {
       AccumulatorPreservingScope scope(this, accumulator_preserving_mode);
       Register object = VisitForRegisterValue(property->obj());
-      Register key = VisitForRegisterValue(property->key());
+      Register key;
+      if (NeedsDialectKey(property->key())) {
+        key = register_allocator()->NewRegister();
+        VisitForAccumulatorValue(property->key());
+        BuildDialectKey(object, property->key());
+        builder()->StoreAccumulatorInRegister(key);
+      } else {
+        key = VisitForRegisterValue(property->key());
+      }
       return AssignmentLhsData::KeyedProperty(object, key);
     }
     case PRIVATE_METHOD:
@@ -4443,7 +4487,7 @@ void BytecodeGenerator::BuildDestructuringObjectAssignment(
     Register value_key;
 
     if (pattern_property->kind() != ObjectLiteralProperty::Kind::SPREAD) {
-      if (pattern_key->IsPropertyName()) {
+      if (pattern_key->IsPropertyName() && !pattern_key->IsDialectName()) {
         value_name = pattern_key->AsLiteral()->AsRawPropertyName();
       }
       if (pattern->builder()->has_rest_property() || !value_name) {
@@ -4461,6 +4505,15 @@ void BytecodeGenerator::BuildDestructuringObjectAssignment(
                  !pattern_key->IsNumberLiteral());
           VisitForAccumulatorValue(pattern_key);
           builder()->ToName(value_key);
+          if (NeedsDialectKey(pattern_key)) {
+            builder()->LoadAccumulatorWithRegister(value_key);
+            BuildDialectKey(value, pattern_key);
+            builder()->StoreAccumulatorInRegister(value_key);
+          }
+        } else if (NeedsDialectKey(pattern_key)) {
+          VisitForAccumulatorValue(pattern_key);
+          BuildDialectKey(value, pattern_key);
+          builder()->StoreAccumulatorInRegister(value_key);
         } else {
           // We only need the key for non-computed properties when it is numeric
           // or is being saved for the rest_runtime_callargs.
@@ -5161,6 +5214,7 @@ void BytecodeGenerator::VisitPropertyLoad(Register obj, Property* property) {
     }
     case KEYED_PROPERTY: {
       VisitForAccumulatorValue(property->key());
+      BuildDialectKey(obj, property->key());
       builder()->SetExpressionPosition(property);
       builder()->LoadKeyedProperty(
           obj, feedback_index(feedback_spec()->AddKeyedLoadICSlot()));
@@ -6003,6 +6057,7 @@ void BytecodeGenerator::VisitDelete(UnaryOperation* unary) {
     } else {
       Register object = VisitForRegisterValue(property->obj());
       VisitForAccumulatorValue(property->key());
+      BuildDialectKey(object, property->key());
       builder()->Delete(object, language_mode());
     }
   } else if (expr->IsOptionalChain()) {
@@ -6022,6 +6077,7 @@ void BytecodeGenerator::VisitDelete(UnaryOperation* unary) {
       Register object = register_allocator()->NewRegister();
       builder()->StoreAccumulatorInRegister(object);
       VisitForAccumulatorValue(property->key());
+      BuildDialectKey(object, property->key());
       builder()->Delete(object, language_mode());
       builder()->Jump(&done);
       label_scope.labels()->Bind(builder());
@@ -6108,6 +6164,7 @@ void BytecodeGenerator::VisitCountOperation(CountOperation* expr) {
       // for the LoadKeyedProperty.
       key = register_allocator()->NewRegister();
       VisitForAccumulatorValue(property->key());
+      BuildDialectKey(object, property->key());
       builder()->StoreAccumulatorInRegister(key).LoadKeyedProperty(
           object, feedback_index(feedback_spec()->AddKeyedLoadICSlot()));
       break;
@@ -6377,6 +6434,18 @@ void BytecodeGenerator::VisitCompareOperation(CompareOperation* expr) {
 
     Register lhs = VisitForRegisterValue(expr->left());
     VisitForAccumulatorValue(expr->right());
+    if (expr->op() == Token::IN && NeedsDialectKey(expr->left())) {
+      // The key is resolved on the object, the right operand. |lhs| can be a
+      // local's register, so the resolved key goes to a new one.
+      Register key = register_allocator()->NewRegister();
+      Register object = register_allocator()->NewRegister();
+      builder()->StoreAccumulatorInRegister(object).LoadAccumulatorWithRegister(
+          lhs);
+      BuildDialectKey(object, expr->left());
+      builder()->StoreAccumulatorInRegister(key).LoadAccumulatorWithRegister(
+          object);
+      lhs = key;
+    }
     builder()->SetExpressionPosition(expr);
     FeedbackSlot slot;
     if (expr->op() == Token::IN) {

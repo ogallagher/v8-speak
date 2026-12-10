@@ -342,6 +342,7 @@ namespace internal {
   F(ObjectHasOwnProperty, 2, 1)                                        \
   F(ObjectIsExtensible, 1, 1)                                          \
   F(ObjectKeys, 1, 1)                                                  \
+  F(SourceDialectKey, 3, 1)                                            \
   F(ObjectValues, 1, 1)                                                \
   F(ObjectValuesSkipFastPath, 1, 1)                                    \
   F(OptimizeObjectForAddingMultipleProperties, 2, 1)                   \

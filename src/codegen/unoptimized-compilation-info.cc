@@ -29,6 +29,7 @@ UnoptimizedCompilationInfo::UnoptimizedCompilationInfo(Zone* zone,
   // details of the script being parsed are relevant to this
   // OptimizedCompilationInfo.
   DCHECK_NOT_NULL(literal);
+  flags_.set_source_dialect(parse_info->source_dialect());
   literal_ = literal;
   source_range_map_ = parse_info->source_range_map();
 }

@@ -293,6 +293,11 @@ class V8_EXPORT_PRIVATE ParseInfo {
   LanguageMode language_mode() const { return language_mode_; }
   void set_language_mode(LanguageMode value) { language_mode_ = value; }
 
+  // The dialect the source was parsed in, which a directive in the source can
+  // change from flags().source_dialect().
+  SourceDialect source_dialect() const { return source_dialect_; }
+  void set_source_dialect(SourceDialect value) { source_dialect_ = value; }
+
   Utf16CharacterStream* character_stream() const {
     return character_stream_.get();
   }
@@ -402,6 +407,7 @@ class V8_EXPORT_PRIVATE ParseInfo {
   bool contains_asm_module_ : 1;
 #endif  // V8_ENABLE_WEBASSEMBLY
   LanguageMode language_mode_ : 1;
+  SourceDialect source_dialect_;
   bool is_background_compilation_ : 1;
   bool is_streaming_compilation_ : 1;
 };

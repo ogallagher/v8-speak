@@ -230,6 +230,7 @@ ParseInfo::ParseInfo(const UnoptimizedCompileFlags flags,
       contains_asm_module_(false),
 #endif  // V8_ENABLE_WEBASSEMBLY
       language_mode_(flags.outer_language_mode()),
+      source_dialect_(flags.source_dialect()),
       is_background_compilation_(false),
       is_streaming_compilation_(false) {
   if (flags.block_coverage_enabled()) {

@@ -576,18 +576,33 @@ class V8_EXPORT_PRIVATE Parser : public NON_EXPORTED_BASE(ParserBase<Parser>) {
     return DialectPropertyKey(identifier, categories);
   }
 
-  // Applies ViewPropertyName to a constant string key, as in o["valor"].
-  // Other keys are left to the generated code.
-  V8_INLINE Expression* ViewConstantKey(Expression* key, uint8_t categories) {
+  // Marks |key|, made from the property name |name| as written, as a dialect
+  // name, if no static rule converted it (|key_name| is |name|) and it is a
+  // vocabulary word.
+  V8_INLINE void MarkDialectName(Expression* key, const AstRawString* name,
+                                 const AstRawString* key_name) {
+    if (key_name == name && IsDialectName(name)) {
+      key->AsLiteral()->set_is_dialect_name();
+    }
+  }
+
+  // Applies the property key view to a constant string key, as in o["valor"]
+  // and "valor" in o: language protocol names convert, and other vocabulary
+  // words are dialect names. Other keys are left to the generated code.
+  V8_INLINE Expression* ViewConstantKey(Expression* key) {
     if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng)) {
       return key;
     }
     Literal* literal = key->AsLiteral();
     if (literal == nullptr || !literal->IsString()) return key;
     const AstRawString* name = literal->AsRawString();
-    const AstRawString* viewed = DialectPropertyKey(name, categories);
-    if (viewed == name) return key;
-    return factory()->NewStringLiteral(viewed, key->position());
+    const AstRawString* viewed =
+        DialectPropertyKey(name, kCoreIdentifierProtocol);
+    if (viewed != name) {
+      return factory()->NewStringLiteral(viewed, key->position());
+    }
+    MarkDialectName(literal, name, viewed);
+    return key;
   }
 
   // Returns the name as written of the identifier just parsed, in dialect

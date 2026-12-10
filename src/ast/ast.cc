@@ -98,6 +98,10 @@ bool Expression::IsPropertyName() const {
   return IsLiteral() && AsLiteral()->IsPropertyName();
 }
 
+bool Expression::IsDialectName() const {
+  return IsLiteral() && AsLiteral()->is_dialect_name();
+}
+
 bool Expression::IsNullLiteral() const {
   return IsLiteral() && AsLiteral()->type() == Literal::kNull;
 }
@@ -996,7 +1000,8 @@ Call::CallType Call::GetCallType() const {
     // `super?.` is not syntactically valid, so a property load cannot be both
     // super and an optional chain.
     DCHECK(!is_super || !is_optional_chain);
-    if (property->key()->IsPropertyName()) {
+    if (property->key()->IsPropertyName() &&
+        !property->key()->IsDialectName()) {
       if (is_super) return NAMED_SUPER_PROPERTY_CALL;
       if (is_optional_chain) return NAMED_OPTIONAL_CHAIN_PROPERTY_CALL;
       return NAMED_PROPERTY_CALL;

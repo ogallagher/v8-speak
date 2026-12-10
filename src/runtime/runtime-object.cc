@@ -15,6 +15,7 @@
 #include "src/objects/map-updater.h"
 #include "src/objects/property-descriptor-object.h"
 #include "src/objects/property-descriptor.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/objects/property-details.h"
 #include "src/objects/swiss-name-dictionary-inl.h"
 #include "src/runtime/runtime.h"
@@ -265,6 +266,18 @@ Maybe<bool> Runtime::DeleteObjectProperty(Isolate* isolate,
   LookupIterator it(isolate, receiver, lookup_key, LookupIterator::OWN);
 
   return JSReceiver::DeleteProperty(&it, language_mode);
+}
+
+// Returns the property key that |key|, written at a property site of source
+// dialect code, stands for on |receiver|; see SourceDialectResolveKey.
+RUNTIME_FUNCTION(Runtime_SourceDialectKey) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(3, args.length());
+  Handle<Object> receiver = args.at(0);
+  Handle<Object> key = args.at(1);
+  SourceDialect source_dialect =
+      static_cast<SourceDialect>(args.smi_value_at(2));
+  return *SourceDialectResolveKey(isolate, receiver, key, source_dialect);
 }
 
 // ES #sec-object.keys

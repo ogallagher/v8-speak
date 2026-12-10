@@ -214,6 +214,9 @@ class Expression : public AstNode {
   // names because [] for string objects is handled only by keyed ICs.
   bool IsPropertyName() const;
 
+  // See Literal::is_dialect_name.
+  bool IsDialectName() const;
+
   // True iff the expression is a class or function expression without
   // a syntactic name.
   bool IsAnonymousFunctionDefinition() const;
@@ -940,6 +943,16 @@ class Literal final : public Expression {
   // as array indices).
   bool IsPropertyName() const;
 
+  // Whether this string literal is a property key written in source dialect
+  // code as a vocabulary word whose meaning depends on the receiver. Property
+  // accesses resolve it at runtime (see SourceDialectResolveKey); object
+  // literals store it as written.
+  bool is_dialect_name() const { return IsDialectNameField::decode(bit_field_); }
+  void set_is_dialect_name() {
+    DCHECK_EQ(type(), kString);
+    bit_field_ = IsDialectNameField::update(bit_field_, true);
+  }
+
   // Returns true if literal represents an array index.
   // Note, that in general the following statement is not true:
   //   key->IsPropertyName() != key->AsArrayIndex(...)
@@ -1007,6 +1020,7 @@ class Literal final : public Expression {
   friend Zone;
 
   using TypeField = Expression::NextBitField<Type, 3>;
+  using IsDialectNameField = TypeField::Next<bool, 1>;
 
   Literal(int smi, int position) : Expression(position, kLiteral), smi_(smi) {
     bit_field_ = TypeField::update(bit_field_, kSmi);
@@ -1660,7 +1674,8 @@ class Property final : public Expression {
       }
     }
     bool super_access = property->IsSuperAccess();
-    return (property->key()->IsPropertyName())
+    return (property->key()->IsPropertyName() &&
+            !property->key()->IsDialectName())
                ? (super_access ? NAMED_SUPER_PROPERTY : NAMED_PROPERTY)
                : (super_access ? KEYED_SUPER_PROPERTY : KEYED_PROPERTY);
   }

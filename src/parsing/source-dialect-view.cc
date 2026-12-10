@@ -6,7 +6,13 @@
 #include "src/execution/isolate.h"
 #include "src/heap/factory.h"
 #include "src/heap/heap-inl.h"
+#include "src/objects/contexts-inl.h"
 #include "src/objects/fixed-array-inl.h"
+#include "src/objects/hash-table-inl.h"
+#include "src/objects/js-function-inl.h"
+#include "src/objects/js-objects-inl.h"
+#include "src/objects/lookup-inl.h"
+#include "src/objects/prototype-inl.h"
 #include "src/objects/string-inl.h"
 #include "src/roots/roots-inl.h"
 
@@ -174,7 +180,133 @@ bool Lookup(Isolate* isolate, SourceDialect source_dialect, TableKind kind,
   return LookupInTable(isolate, table, *key, value);
 }
 
+bool IsCustomKey(String key) {
+  return key.length() > 1 && key.IsTwoByteRepresentation() &&
+         key.Get(0) == kSourceDialectCustomKeyPrefix;
+}
+
+// Returns the core identifier whose canonical name is |name|.
+CoreIdentifierIndex CanonicalNameIndex(Isolate* isolate, Handle<String> name) {
+  if (!name->IsOneByteRepresentation()) return kNoCoreIdentifier;
+  DisallowGarbageCollection no_gc;
+  String::FlatContent content = name->GetFlatContent(no_gc);
+  if (!content.IsOneByte()) return kNoCoreIdentifier;
+  base::Vector<const uint8_t> chars = content.ToOneByteVector();
+  return SourceDialectLookupCoreIdentifier(
+      SourceDialect::kJsEng, reinterpret_cast<const char*>(chars.begin()),
+      chars.size());
+}
+
+// Returns whether |holder|'s own property |name|, which |it| found, is one
+// the engine defined.
+bool IsEngineDefined(Isolate* isolate, Handle<JSReceiver> holder,
+                     Handle<String> name, uint8_t categories,
+                     LookupIterator* it) {
+  // Properties of builtin objects. The global object also holds user
+  // globals, so only builtin global names count there.
+  Handle<NativeContext> native_context;
+  if (!holder->GetCreationContext().ToHandle(&native_context)) {
+    native_context = isolate->native_context();
+  }
+  Object builtin_objects = native_context->source_dialect_builtin_objects();
+  if (builtin_objects.IsObjectHashSet() &&
+      ObjectHashSet::cast(builtin_objects).Has(isolate, holder) &&
+      (!holder->IsJSGlobalObject() || (categories & kCoreIdentifierGlobal))) {
+    return true;
+  }
+  // Native accessors: function name and length, array and string length,
+  // error stack. Module namespace entries are user exports.
+  if (it->state() == LookupIterator::ACCESSOR &&
+      it->GetAccessors()->IsAccessorInfo() && !holder->IsJSModuleNamespace()) {
+    return true;
+  }
+  // Properties of functions.
+  if ((holder->IsJSFunction() || holder->IsJSBoundFunction()) &&
+      (categories & kCoreIdentifierFunction)) {
+    return true;
+  }
+  // Data properties the engine creates on instances.
+  Factory* factory = isolate->factory();
+  if (holder->IsJSError()) {
+    return name->Equals(*factory->message_string()) ||
+           name->Equals(*factory->stack_string()) ||
+           name->Equals(*factory->cause_string());
+  }
+  if (holder->IsJSRegExp()) return name->Equals(*factory->lastIndex_string());
+  if (holder->IsJSArgumentsObject()) {
+    return name->Equals(*factory->length_string()) ||
+           name->Equals(*factory->callee_string());
+  }
+  if (holder->IsJSArray()) {
+    Map map = holder->map();
+    if (map == native_context->regexp_result_map() ||
+        map == native_context->regexp_result_with_indices_map()) {
+      return name->Equals(*factory->index_string()) ||
+             name->Equals(*factory->input_string()) ||
+             name->Equals(*factory->groups_string()) ||
+             name->Equals(*factory->indices_string());
+    }
+  }
+  return false;
+}
+
 }  // namespace
+
+Handle<Object> SourceDialectResolveKey(Isolate* isolate,
+                                       Handle<Object> receiver,
+                                       Handle<Object> key,
+                                       SourceDialect source_dialect) {
+  if (source_dialect == SourceDialect::kJsEng || !key->IsString()) return key;
+  Handle<String> written =
+      isolate->factory()->InternalizeString(Handle<String>::cast(key));
+  Object value;
+  if (!Lookup(isolate, source_dialect, TableKind::kToKey, written, &value)) {
+    return written;
+  }
+  Handle<String> core_key(String::cast(value), isolate);
+  // A canonical name that the dialect spells differently has a custom key.
+  Handle<String> canonical = IsCustomKey(*core_key) ? written : core_key;
+  CoreIdentifierIndex index = CanonicalNameIndex(isolate, canonical);
+  DCHECK_NE(index, kNoCoreIdentifier);
+  uint8_t categories = CoreIdentifierCategories(index);
+  if (categories & kCoreIdentifierProtocol) return core_key;
+
+  if (receiver->IsNullOrUndefined(isolate)) return written;
+  Handle<JSReceiver> start;
+  if (receiver->IsJSReceiver()) {
+    start = Handle<JSReceiver>::cast(receiver);
+  } else {
+    if (receiver->IsString() &&
+        canonical->Equals(*isolate->factory()->length_string())) {
+      return core_key;
+    }
+    // A primitive's properties are on the prototype of its wrapper.
+    Map root_map =
+        receiver->IsSmi()
+            ? isolate->native_context()->number_function().initial_map()
+            : HeapObject::cast(*receiver).map().GetPrototypeChainRootMap(
+                  isolate);
+    start = handle(JSReceiver::cast(root_map.prototype()), isolate);
+  }
+  for (PrototypeIterator iter(isolate, start, kStartAtReceiver);
+       !iter.IsAtEnd(); iter.Advance()) {
+    Handle<JSReceiver> holder = PrototypeIterator::GetCurrent<JSReceiver>(iter);
+    // Proxies have no engine-defined properties; the global proxy's are on
+    // the global object, which comes next.
+    if (holder->IsJSProxy()) break;
+    if (holder->IsJSGlobalProxy()) continue;
+    LookupIterator it(isolate, holder, canonical, holder,
+                      LookupIterator::OWN_SKIP_INTERCEPTOR);
+    if (it.state() != LookupIterator::DATA &&
+        it.state() != LookupIterator::ACCESSOR) {
+      continue;
+    }
+    if (IsEngineDefined(isolate, holder, canonical, categories, &it)) {
+      return core_key;
+    }
+  }
+  return written;
+}
 
 Handle<String> SourceDialectToKey(Isolate* isolate,
                                   SourceDialect source_dialect,

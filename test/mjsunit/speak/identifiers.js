@@ -1,12 +1,11 @@
 // Flags: --allow-natives-syntax --sparkplug --maglev --no-always-turbofan
 
-// Core identifiers in static contexts (see "Core identifiers" in README.md).
-// A dialect's spelling of a core identifier stands for the core name only
-// where the core name means something the engine defines: a builtin global,
-// the arguments object, a language protocol, or a property of
-// Object.prototype. Elsewhere, words are ordinary names, stored as written.
-// Property names that depend on the receiver are resolved at runtime; that is
-// not done yet, so they are as written here.
+// Core identifiers (see "Core identifiers" in README.md). A dialect's
+// spelling of a core identifier stands for the core name only where the core
+// name means something the engine defines: a builtin global, the arguments
+// object, a language protocol, or a property that the engine defined on the
+// receiver or its prototype chain. Elsewhere, words are ordinary names, stored
+// as written.
 
 load('test/mjsunit/speak/dialect-case.js');
 
@@ -264,6 +263,116 @@ for (const dialect of kSpeakDialects) {
 `)(o);
   assertEquals('ab', escrito);
   assertEquals(undefined, espanol);
+}
+
+// Other property names are resolved on the receiver: they are core names
+// where the receiver or its prototype chain has an engine-defined property of
+// the core name.
+for (const dialect of kSpeakDialects) {
+  const [desde, nombre, longitud, cadena, repite, base, iterador, global] =
+      evalWithDialect(dialect, renderDialectSource(dialect, `
+${_function} f() {}
+[${_core('Array')}.${_core('from')}([1, 2]), f.${_core('name')},
+ [1, 2, 3].${_core('length')}, 'abcd'.${_core('length')},
+ 'ab'.${_core('repeat')}(2), (5).${_core('toString')}(2),
+ ${_core('Symbol')}.${_core('iterator')},
+ ${_core('globalThis')}.${_core('parseInt')}];
+`));
+  assertEquals([1, 2], desde);
+  assertEquals('f', nombre);
+  assertEquals(3, longitud);
+  assertEquals(4, cadena);
+  assertEquals('abab', repite);
+  assertEquals('101', base);
+  assertSame(Symbol.iterator, iterador);
+  assertSame(parseInt, global);
+}
+{
+  const [
+    datos, nulo, nuloClaves, arreglo, cuenta, error, subclase, enArreglo,
+    enObjeto, desestructura, borrado
+  ] = evalWithDialect('js-spa', `
+const datos = {longitud: 5};
+const sinProto = Objeto.crea(nulo);
+sinProto.longitud = 1;
+const arreglo = [1, 2, 3];
+arreglo.longitud = 2;
+const cuenta = [1];
+cuenta.longitud++;
+cuenta.longitud += 1;
+clase Lista extiende Arreglo {}
+const lista = nuevo Lista();
+lista.pega(1, 2);
+const {longitud, nombre: n} = función g() {};
+const borrado = {longitud: 1};
+borra borrado.longitud;
+[datos.longitud, sinProto.longitud, Objeto.claves(sinProto), arreglo,
+ cuenta.longitud,
+ nuevo Error('m').mensaje, lista.longitud, 'longitud' en [], 'longitud' en {},
+ [longitud, n], Objeto.claves(borrado)];
+`);
+  // Plain data and null-prototype objects: as written.
+  assertEquals(5, datos);
+  assertEquals(1, nulo);
+  assertEquals(['longitud'], nuloClaves);
+  // Builtin instances, including those of user subclasses.
+  assertEquals([1, 2], arreglo);
+  assertEquals(3, cuenta);
+  assertEquals('m', error);
+  assertEquals(2, subclase);
+  assertTrue(enArreglo);
+  assertFalse(enObjeto);
+  assertEquals([0, 'g'], desestructura);
+  assertEquals([], borrado);
+}
+
+// A canonical name that js-spa spells differently is a custom key on a
+// receiver where the core name is engine-defined, and as written elsewhere.
+{
+  const [f, o] = evalWithDialect('js-spa', `
+const f = función f() {};
+f.name = 'g';
+const o = {};
+o.name = 'n';
+[f, o, f.name, f.nombre, o.name];
+`);
+  assertEquals('f', f.name);
+  assertEquals('g', f['\uFDD0name']);
+  assertEquals(['name'], Object.keys(o));
+  assertEquals(['g', 'f', 'n'],
+               evalWithDialect('js-spa', `(f, o) => [f.name, f.nombre, o.name]`)(
+                   f, o));
+}
+
+// Dynamic keys are resolved on the receiver too.
+{
+  const lee = evalWithDialect('js-spa', `(o, k) => o[k]`);
+  assertEquals(2, lee([1, 2], 'longitud'));
+  assertEquals(5, lee({longitud: 5}, 'longitud'));
+  assertEquals(undefined, lee([1, 2], 'length'));
+  assertEquals(1, lee([1], 0));
+  assertEquals(3, lee({[Symbol.iterator]: 3}, Symbol.iterator));
+}
+
+// Receiver-dependent names in every tier, with receivers on both sides.
+{
+  const f = evalWithDialect('js-spa', `
+(función (o, k) { devuelve [o.longitud, o[k]]; });
+`);
+  const arreglo = [1, 2];
+  const datos = {longitud: 7};
+  %PrepareFunctionForOptimization(f);
+  const check = () => {
+    assertEquals([2, 2], f(arreglo, 'longitud'));
+    assertEquals([7, 7], f(datos, 'longitud'));
+  };
+  check();
+  %CompileBaseline(f);
+  check();
+  %OptimizeMaglevOnNextCall(f);
+  check();
+  %OptimizeFunctionOnNextCall(f);
+  check();
 }
 
 // Static class members named after properties of functions override them.
