@@ -237,9 +237,11 @@ V8_EXPORT_PRIVATE Handle<String> SourceDialectToString(
 
 // The source_dialect_key_cache root caches SourceDialectResolveKey results
 // for receivers whose map and prototype chain determine them. It is empty
-// until first used, and emptied by full GCs. Each entry holds the receiver
-// map, the key as written (internalized), the dialect, the prototype chain
-// validity cell (or the valid sentinel Smi) and the resolved key.
+// until first used, and emptied by full GCs. Each of its slots holds
+// undefined or an entry, a FixedArray that is never changed once stored, so
+// compiler threads can read it: the receiver map, the key as written
+// (internalized), the dialect, the prototype chain validity cell (or the valid
+// sentinel Smi) and the resolved key.
 constexpr int kSourceDialectKeyCacheEntries = 256;
 constexpr uint32_t kSourceDialectKeyCacheDialectFactor = 0x9E3779B1u;
 constexpr int kSourceDialectKeyCacheMapOffset = 0;
@@ -283,6 +285,12 @@ V8_EXPORT_PRIVATE bool SourceDialectIsBuiltinObject(Object table,
 V8_EXPORT_PRIVATE Handle<Object> SourceDialectResolveKey(
     Isolate* isolate, Handle<Object> receiver, Handle<Object> key,
     SourceDialect source_dialect);
+
+// Returns the key cache's result for |key| written in |source_dialect| code
+// on receivers with |map|, or an Object whose address is kNullAddress if the
+// cache has no valid entry for them. Safe to call from compiler threads.
+V8_EXPORT_PRIVATE Object SourceDialectLookupKeyCache(
+    Isolate* isolate, Map map, String key, SourceDialect source_dialect);
 
 // Returns the internalized custom key of core identifier |index|.
 V8_EXPORT_PRIVATE Handle<String> SourceDialectCustomKey(

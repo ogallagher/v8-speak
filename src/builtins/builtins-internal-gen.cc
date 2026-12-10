@@ -1080,11 +1080,14 @@ TF_BUILTIN(CopyDataPropertiesWithExcludedProperties,
 // dynamic key of source dialect code, stands for on |receiver|. Looks the
 // result up in the source_dialect_key_cache root, and otherwise resolves it
 // in the runtime, which fills the cache; see SourceDialectResolveKey.
+// |slot| is the feedback slot of the property access that uses the result,
+// which only optimizing compilers read.
 TF_BUILTIN(SourceDialectKey, CodeStubAssembler) {
   auto context = Parameter<Context>(Descriptor::kContext);
   auto receiver = Parameter<Object>(Descriptor::kReceiver);
   auto key = Parameter<Object>(Descriptor::kKey);
   auto source_dialect = Parameter<Smi>(Descriptor::kDialect);
+  auto slot = Parameter<Smi>(Descriptor::kSlot);
 
   Label return_key(this), runtime(this, Label::kDeferred);
   // Only strings are dialect names.
@@ -1111,38 +1114,40 @@ TF_BUILTIN(SourceDialectKey, CodeStubAssembler) {
                    Int32Constant(static_cast<int32_t>(
                        kSourceDialectKeyCacheDialectFactor)))),
       Int32Constant(kSourceDialectKeyCacheEntries - 1));
-  TNode<IntPtrT> entry =
-      IntPtrMul(Signed(ChangeUint32ToWord(hash)),
-                IntPtrConstant(kSourceDialectKeyCacheEntrySize));
-  auto load_entry_field = [&](int offset) {
-    return LoadFixedArrayElement(cache,
-                                 IntPtrAdd(entry, IntPtrConstant(offset)));
-  };
-  GotoIfNot(TaggedEqual(load_entry_field(kSourceDialectKeyCacheMapOffset), map),
+  TNode<Object> entry_object =
+      LoadFixedArrayElement(cache, Signed(ChangeUint32ToWord(hash)));
+  GotoIf(IsUndefined(entry_object), &runtime);
+  TNode<FixedArray> entry = CAST(entry_object);
+  GotoIfNot(TaggedEqual(
+                LoadFixedArrayElement(entry, kSourceDialectKeyCacheMapOffset),
+                map),
             &runtime);
-  GotoIfNot(TaggedEqual(load_entry_field(kSourceDialectKeyCacheKeyOffset), key),
+  GotoIfNot(TaggedEqual(
+                LoadFixedArrayElement(entry, kSourceDialectKeyCacheKeyOffset),
+                key),
             &runtime);
-  GotoIfNot(TaggedEqual(load_entry_field(kSourceDialectKeyCacheDialectOffset),
+  GotoIfNot(TaggedEqual(LoadFixedArrayElement(
+                            entry, kSourceDialectKeyCacheDialectOffset),
                         source_dialect),
             &runtime);
   // The prototype chain has not changed since the entry was added.
   Label valid(this);
   TNode<Object> validity_cell =
-      load_entry_field(kSourceDialectKeyCacheValidityCellOffset);
+      LoadFixedArrayElement(entry, kSourceDialectKeyCacheValidityCellOffset);
   GotoIf(TaggedIsSmi(validity_cell), &valid);
   Branch(TaggedEqual(LoadCellValue(CAST(validity_cell)),
                      SmiConstant(Map::kPrototypeChainValid)),
          &valid, &runtime);
 
   BIND(&valid);
-  Return(load_entry_field(kSourceDialectKeyCacheResultOffset));
+  Return(LoadFixedArrayElement(entry, kSourceDialectKeyCacheResultOffset));
 
   BIND(&return_key);
   Return(key);
 
   BIND(&runtime);
   TailCallRuntime(Runtime::kSourceDialectKey, context, receiver, key,
-                  source_dialect);
+                  source_dialect, slot);
 }
 
 // ES #sec-copydataproperties

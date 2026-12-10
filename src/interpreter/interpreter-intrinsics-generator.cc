@@ -122,6 +122,12 @@ TNode<Object> IntrinsicsGenerator::IntrinsicAsBuiltinCall(
                          __ LoadRegisterFromRegisterList(args, 0),
                          __ LoadRegisterFromRegisterList(args, 1),
                          __ LoadRegisterFromRegisterList(args, 2));
+    case 4:
+      return __ CallStub(callable, context,
+                         __ LoadRegisterFromRegisterList(args, 0),
+                         __ LoadRegisterFromRegisterList(args, 1),
+                         __ LoadRegisterFromRegisterList(args, 2),
+                         __ LoadRegisterFromRegisterList(args, 3));
     default:
       UNREACHABLE();
   }

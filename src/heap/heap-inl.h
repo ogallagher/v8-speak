@@ -177,7 +177,8 @@ void Heap::SetSourceDialectViewTables(FixedArray tables) {
 }
 
 void Heap::SetSourceDialectKeyCache(FixedArray cache) {
-  roots_table()[RootIndex::kSourceDialectKeyCache] = cache.ptr();
+  // Compiler threads read the cache; see SourceDialectLookupKeyCache.
+  roots_table().slot(RootIndex::kSourceDialectKeyCache).Release_Store(cache);
 }
 
 void Heap::SetMessageListeners(TemplateList value) {

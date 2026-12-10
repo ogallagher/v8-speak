@@ -22,6 +22,7 @@
 #include "src/compiler/heap-refs.h"
 #include "src/compiler/js-heap-broker.h"
 #include "src/compiler/processed-feedback.h"
+#include "src/compiler/source-dialect-key.h"
 #include "src/deoptimizer/deoptimize-reason.h"
 #include "src/flags/flags.h"
 #include "src/handles/maybe-handles-inl.h"
@@ -4894,10 +4895,42 @@ void MaglevGraphBuilder::VisitIntrinsicCopyDataProperties(
 
 void MaglevGraphBuilder::VisitIntrinsicSourceDialectKey(
     interpreter::RegisterList args) {
-  DCHECK_EQ(args.register_count(), 3);
+  DCHECK_EQ(args.register_count(), 4);
+  ValueNode* receiver = GetTaggedValue(args[0]);
+  // A constant key resolves to a constant for receivers whose maps feedback
+  // and the key cache know; see TryFoldSourceDialectKey.
+  ValueNode* key = current_interpreter_frame_.get(args[1]);
+  ValueNode* source_dialect = current_interpreter_frame_.get(args[2]);
+  ValueNode* slot = current_interpreter_frame_.get(args[3]);
+  compiler::OptionalObjectRef key_ref;
+  if (key->Is<Constant>()) {
+    key_ref = key->Cast<Constant>()->object();
+  } else if (key->Is<RootConstant>()) {
+    key_ref = MakeRef(broker(), local_isolate()->root_handle(
+                                    key->Cast<RootConstant>()->index()));
+  }
+  if (key_ref.has_value() && key_ref->IsName() &&
+      source_dialect->Is<SmiConstant>() && slot->Is<SmiConstant>() &&
+      slot->Cast<SmiConstant>()->value().value() >= 0) {
+    ZoneVector<compiler::MapRef> maps(zone());
+    compiler::OptionalNameRef result = compiler::TryFoldSourceDialectKey(
+        broker(),
+        compiler::FeedbackSource(
+            feedback(), FeedbackVector::ToSlot(
+                            slot->Cast<SmiConstant>()->value().value())),
+        key_ref->AsName(),
+        static_cast<SourceDialect>(
+            source_dialect->Cast<SmiConstant>()->value().value()),
+        &maps);
+    if (result.has_value()) {
+      BuildCheckMaps(receiver, base::VectorOf(maps));
+      SetAccumulator(GetConstant(*result));
+      return;
+    }
+  }
   SetAccumulator(BuildCallBuiltin<Builtin::kSourceDialectKey>(
-      {GetTaggedValue(args[0]), GetTaggedValue(args[1]),
-       GetTaggedValue(args[2])}));
+      {receiver, GetTaggedValue(args[1]), GetTaggedValue(args[2]),
+       GetTaggedValue(args[3])}));
 }
 
 void MaglevGraphBuilder::

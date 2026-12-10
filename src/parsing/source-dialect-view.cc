@@ -7,6 +7,7 @@
 #include "src/execution/isolate.h"
 #include "src/heap/factory.h"
 #include "src/heap/heap-inl.h"
+#include "src/objects/cell-inl.h"
 #include "src/objects/contexts-inl.h"
 #include "src/objects/fixed-array-inl.h"
 #include "src/objects/hash-table-inl.h"
@@ -14,6 +15,7 @@
 #include "src/objects/js-objects-inl.h"
 #include "src/objects/lookup-inl.h"
 #include "src/objects/prototype-inl.h"
+#include "src/objects/slots-inl.h"
 #include "src/objects/string-inl.h"
 #include "src/roots/roots-inl.h"
 
@@ -277,22 +279,23 @@ int KeyCacheIndex(Map map, Name key, SourceDialect source_dialect) {
 void AddToKeyCache(Isolate* isolate, Handle<Map> map, Handle<String> key,
                    SourceDialect source_dialect, Handle<Object> validity_cell,
                    Handle<Object> result) {
+  Factory* factory = isolate->factory();
   Handle<FixedArray> cache(isolate->heap()->source_dialect_key_cache(),
                            isolate);
   if (cache->length() == 0) {
-    cache = isolate->factory()->NewFixedArray(
-        kSourceDialectKeyCacheEntries * kSourceDialectKeyCacheEntrySize,
-        AllocationType::kOld);
+    cache = factory->NewFixedArray(kSourceDialectKeyCacheEntries,
+                                   AllocationType::kOld);
     isolate->heap()->SetSourceDialectKeyCache(*cache);
   }
-  int entry = KeyCacheIndex(*map, *key, source_dialect) *
-              kSourceDialectKeyCacheEntrySize;
-  cache->set(entry + kSourceDialectKeyCacheMapOffset, *map);
-  cache->set(entry + kSourceDialectKeyCacheKeyOffset, *key);
-  cache->set(entry + kSourceDialectKeyCacheDialectOffset,
+  Handle<FixedArray> entry = factory->NewFixedArray(
+      kSourceDialectKeyCacheEntrySize, AllocationType::kOld);
+  entry->set(kSourceDialectKeyCacheMapOffset, *map);
+  entry->set(kSourceDialectKeyCacheKeyOffset, *key);
+  entry->set(kSourceDialectKeyCacheDialectOffset,
              Smi::FromInt(static_cast<int>(source_dialect)));
-  cache->set(entry + kSourceDialectKeyCacheValidityCellOffset, *validity_cell);
-  cache->set(entry + kSourceDialectKeyCacheResultOffset, *result);
+  entry->set(kSourceDialectKeyCacheValidityCellOffset, *validity_cell);
+  entry->set(kSourceDialectKeyCacheResultOffset, *result);
+  cache->set(KeyCacheIndex(*map, *key, source_dialect), *entry, kReleaseStore);
 }
 
 // Resolves |written| on |receiver|; see SourceDialectResolveKey. Sets
@@ -430,6 +433,35 @@ Handle<Object> SourceDialectResolveKey(Isolate* isolate,
                   result);
   }
   return result;
+}
+
+Object SourceDialectLookupKeyCache(Isolate* isolate, Map map, String key,
+                                   SourceDialect source_dialect) {
+  DisallowGarbageCollection no_gc;
+  // The main thread replaces the cache and stores entries with release
+  // stores; an entry is complete once its slot holds it.
+  Object cache_object =
+      isolate->roots_table().slot(RootIndex::kSourceDialectKeyCache)
+          .Acquire_Load();
+  FixedArray cache = FixedArray::cast(cache_object);
+  if (cache.length() == 0 || !key.IsInternalizedString()) return Object();
+  Object entry_object =
+      cache.get(KeyCacheIndex(map, key, source_dialect), kAcquireLoad);
+  if (!entry_object.IsFixedArray()) return Object();
+  FixedArray entry = FixedArray::cast(entry_object);
+  if (entry.get(kSourceDialectKeyCacheMapOffset) != map ||
+      entry.get(kSourceDialectKeyCacheKeyOffset) != key ||
+      entry.get(kSourceDialectKeyCacheDialectOffset) !=
+          Smi::FromInt(static_cast<int>(source_dialect))) {
+    return Object();
+  }
+  Object validity_cell = entry.get(kSourceDialectKeyCacheValidityCellOffset);
+  if (validity_cell.IsCell() &&
+      Cell::cast(validity_cell).value(kRelaxedLoad) !=
+          Smi::FromInt(Map::kPrototypeChainValid)) {
+    return Object();
+  }
+  return entry.get(kSourceDialectKeyCacheResultOffset);
 }
 
 Handle<String> SourceDialectToKey(Isolate* isolate,

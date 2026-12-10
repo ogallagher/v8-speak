@@ -3893,11 +3893,11 @@ bool BytecodeGenerator::NeedsDialectKey(const Expression* key) const {
   return key->IsDialectName() || !key->IsLiteral();
 }
 
-void BytecodeGenerator::BuildDialectKey(Register object,
-                                        const Expression* key) {
+void BytecodeGenerator::BuildDialectKey(Register object, const Expression* key,
+                                        FeedbackSlot slot) {
   if (!NeedsDialectKey(key)) return;
   RegisterAllocationScope register_scope(this);
-  RegisterList args = register_allocator()->NewRegisterList(3);
+  RegisterList args = register_allocator()->NewRegisterList(4);
   builder()->StoreAccumulatorInRegister(args[1]);
   // Only string keys can be dialect names.
   bool dynamic = !key->IsDialectName();
@@ -3912,6 +3912,8 @@ void BytecodeGenerator::BuildDialectKey(Register object,
       .LoadLiteral(
           Smi::FromInt(static_cast<int>(info()->flags().source_dialect())))
       .StoreAccumulatorInRegister(args[2])
+      .LoadLiteral(Smi::FromInt(slot.IsInvalid() ? -1 : feedback_index(slot)))
+      .StoreAccumulatorInRegister(args[3])
       .CallRuntime(Runtime::kInlineSourceDialectKey, args);
   if (dynamic) {
     builder()
@@ -3979,9 +3981,12 @@ BytecodeGenerator::AssignmentLhsData::NamedProperty(Expression* object_expr,
 // static
 BytecodeGenerator::AssignmentLhsData
 BytecodeGenerator::AssignmentLhsData::KeyedProperty(Register object,
-                                                    Register key) {
-  return AssignmentLhsData(KEYED_PROPERTY, nullptr, RegisterList(), object, key,
-                           nullptr, nullptr);
+                                                    Register key,
+                                                    FeedbackSlot store_slot) {
+  AssignmentLhsData data(KEYED_PROPERTY, nullptr, RegisterList(), object, key,
+                         nullptr, nullptr);
+  data.keyed_store_slot_ = store_slot;
+  return data;
 }
 // static
 BytecodeGenerator::AssignmentLhsData
@@ -4034,15 +4039,17 @@ BytecodeGenerator::AssignmentLhsData BytecodeGenerator::PrepareAssignmentLhs(
       AccumulatorPreservingScope scope(this, accumulator_preserving_mode);
       Register object = VisitForRegisterValue(property->obj());
       Register key;
+      FeedbackSlot store_slot;
       if (NeedsDialectKey(property->key())) {
         key = register_allocator()->NewRegister();
         VisitForAccumulatorValue(property->key());
-        BuildDialectKey(object, property->key());
+        store_slot = feedback_spec()->AddKeyedStoreICSlot(language_mode());
+        BuildDialectKey(object, property->key(), store_slot);
         builder()->StoreAccumulatorInRegister(key);
       } else {
         key = VisitForRegisterValue(property->key());
       }
-      return AssignmentLhsData::KeyedProperty(object, key);
+      return AssignmentLhsData::KeyedProperty(object, key, store_slot);
     }
     case PRIVATE_METHOD:
     case PRIVATE_GETTER_ONLY:
@@ -4485,6 +4492,9 @@ void BytecodeGenerator::BuildDestructuringObjectAssignment(
     // value_name is valid) or by LoadKeyedProperty (otherwise).
     const AstRawString* value_name = nullptr;
     Register value_key;
+    // The slot of the keyed load, allocated early when the key's resolution
+    // refers to it (BuildDialectKey).
+    FeedbackSlot value_key_slot;
 
     if (pattern_property->kind() != ObjectLiteralProperty::Kind::SPREAD) {
       if (pattern_key->IsPropertyName() && !pattern_key->IsDialectName()) {
@@ -4506,13 +4516,15 @@ void BytecodeGenerator::BuildDestructuringObjectAssignment(
           VisitForAccumulatorValue(pattern_key);
           builder()->ToName(value_key);
           if (NeedsDialectKey(pattern_key)) {
+            value_key_slot = feedback_spec()->AddKeyedLoadICSlot();
             builder()->LoadAccumulatorWithRegister(value_key);
-            BuildDialectKey(value, pattern_key);
+            BuildDialectKey(value, pattern_key, value_key_slot);
             builder()->StoreAccumulatorInRegister(value_key);
           }
         } else if (NeedsDialectKey(pattern_key)) {
           VisitForAccumulatorValue(pattern_key);
-          BuildDialectKey(value, pattern_key);
+          value_key_slot = feedback_spec()->AddKeyedLoadICSlot();
+          BuildDialectKey(value, pattern_key, value_key_slot);
           builder()->StoreAccumulatorInRegister(value_key);
         } else {
           // We only need the key for non-computed properties when it is numeric
@@ -4540,8 +4552,11 @@ void BytecodeGenerator::BuildDestructuringObjectAssignment(
           value, value_name, feedback_index(feedback_spec()->AddLoadICSlot()));
     } else {
       DCHECK(value_key.is_valid());
+      if (value_key_slot.IsInvalid()) {
+        value_key_slot = feedback_spec()->AddKeyedLoadICSlot();
+      }
       builder()->LoadAccumulatorWithRegister(value_key).LoadKeyedProperty(
-          value, feedback_index(feedback_spec()->AddKeyedLoadICSlot()));
+          value, feedback_index(value_key_slot));
     }
 
     // {<pattern> = <init>} = <value>
@@ -4595,7 +4610,10 @@ void BytecodeGenerator::BuildAssignment(
       break;
     }
     case KEYED_PROPERTY: {
-      FeedbackSlot slot = feedback_spec()->AddKeyedStoreICSlot(language_mode());
+      FeedbackSlot slot = lhs_data.keyed_store_slot();
+      if (slot.IsInvalid()) {
+        slot = feedback_spec()->AddKeyedStoreICSlot(language_mode());
+      }
       Register value;
       if (!execution_result()->IsEffect()) {
         value = register_allocator()->NewRegister();
@@ -5214,10 +5232,10 @@ void BytecodeGenerator::VisitPropertyLoad(Register obj, Property* property) {
     }
     case KEYED_PROPERTY: {
       VisitForAccumulatorValue(property->key());
-      BuildDialectKey(obj, property->key());
+      FeedbackSlot slot = feedback_spec()->AddKeyedLoadICSlot();
+      BuildDialectKey(obj, property->key(), slot);
       builder()->SetExpressionPosition(property);
-      builder()->LoadKeyedProperty(
-          obj, feedback_index(feedback_spec()->AddKeyedLoadICSlot()));
+      builder()->LoadKeyedProperty(obj, feedback_index(slot));
       break;
     }
     case NAMED_SUPER_PROPERTY:
@@ -6164,9 +6182,10 @@ void BytecodeGenerator::VisitCountOperation(CountOperation* expr) {
       // for the LoadKeyedProperty.
       key = register_allocator()->NewRegister();
       VisitForAccumulatorValue(property->key());
-      BuildDialectKey(object, property->key());
+      FeedbackSlot slot = feedback_spec()->AddKeyedLoadICSlot();
+      BuildDialectKey(object, property->key(), slot);
       builder()->StoreAccumulatorInRegister(key).LoadKeyedProperty(
-          object, feedback_index(feedback_spec()->AddKeyedLoadICSlot()));
+          object, feedback_index(slot));
       break;
     }
     case NAMED_SUPER_PROPERTY: {
@@ -6434,21 +6453,24 @@ void BytecodeGenerator::VisitCompareOperation(CompareOperation* expr) {
 
     Register lhs = VisitForRegisterValue(expr->left());
     VisitForAccumulatorValue(expr->right());
+    FeedbackSlot slot;
     if (expr->op() == Token::IN && NeedsDialectKey(expr->left())) {
       // The key is resolved on the object, the right operand. |lhs| can be a
       // local's register, so the resolved key goes to a new one.
       Register key = register_allocator()->NewRegister();
       Register object = register_allocator()->NewRegister();
+      slot = feedback_spec()->AddKeyedHasICSlot();
       builder()->StoreAccumulatorInRegister(object).LoadAccumulatorWithRegister(
           lhs);
-      BuildDialectKey(object, expr->left());
+      BuildDialectKey(object, expr->left(), slot);
       builder()->StoreAccumulatorInRegister(key).LoadAccumulatorWithRegister(
           object);
       lhs = key;
     }
     builder()->SetExpressionPosition(expr);
-    FeedbackSlot slot;
-    if (expr->op() == Token::IN) {
+    if (!slot.IsInvalid()) {
+      // Allocated above for a resolved key.
+    } else if (expr->op() == Token::IN) {
       slot = feedback_spec()->AddKeyedHasICSlot();
     } else if (expr->op() == Token::INSTANCEOF) {
       slot = feedback_spec()->AddInstanceOfSlot();

@@ -269,10 +269,11 @@ Maybe<bool> Runtime::DeleteObjectProperty(Isolate* isolate,
 }
 
 // Returns the property key that |key|, written at a property site of source
-// dialect code, stands for on |receiver|; see SourceDialectResolveKey.
+// dialect code, stands for on |receiver|; see SourceDialectResolveKey. The
+// last argument, a feedback slot for optimizing compilers, is not used here.
 RUNTIME_FUNCTION(Runtime_SourceDialectKey) {
   HandleScope scope(isolate);
-  DCHECK_EQ(3, args.length());
+  DCHECK_EQ(4, args.length());
   Handle<Object> receiver = args.at(0);
   Handle<Object> key = args.at(1);
   SourceDialect source_dialect =

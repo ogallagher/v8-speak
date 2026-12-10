@@ -316,7 +316,7 @@ namespace internal {
   /* ES #sec-copydataproperties */                                             \
   TFS(CopyDataProperties, kTarget, kSource)                                    \
   /* Source dialect */                                                         \
-  TFS(SourceDialectKey, kReceiver, kKey, kDialect)                             \
+  TFS(SourceDialectKey, kReceiver, kKey, kDialect, kSlot)                      \
   TFS(SetDataProperties, kTarget, kSource)                                     \
   TFC(CopyDataPropertiesWithExcludedPropertiesOnStack,                         \
       CopyDataPropertiesWithExcludedPropertiesOnStack)                         \

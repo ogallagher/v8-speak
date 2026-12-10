@@ -19,6 +19,7 @@
 #include "src/compiler/node-origin-table.h"
 #include "src/compiler/operator-properties.h"
 #include "src/compiler/simplified-operator.h"
+#include "src/compiler/source-dialect-key.h"
 #include "src/compiler/state-values-utils.h"
 #include "src/interpreter/bytecode-array-iterator.h"
 #include "src/interpreter/bytecode-flags.h"
@@ -350,6 +351,9 @@ class BytecodeGraphBuilder {
   // offset and {target_offset}.
   void BuildLoopExitsForBranch(int target_offset);
   void BuildLoopExitsForFunctionExit(const BytecodeLivenessState* liveness);
+  // Tries to replace %_SourceDialectKey with its arguments in the registers
+  // from |first_arg| by a constant; see TryFoldSourceDialectKey.
+  bool TryBuildSourceDialectKeyConstant(interpreter::Register first_arg);
   void BuildLoopExitsUntilLoop(int loop_offset,
                                const BytecodeLivenessState* liveness);
 
@@ -2773,11 +2777,55 @@ void BytecodeGraphBuilder::VisitInvokeIntrinsic() {
   interpreter::Register receiver = bytecode_iterator().GetRegisterOperand(1);
   size_t reg_count = bytecode_iterator().GetRegisterCountOperand(2);
 
+  if (functionId == Runtime::kInlineSourceDialectKey &&
+      TryBuildSourceDialectKeyConstant(receiver)) {
+    return;
+  }
+
   // Create node to perform the runtime call. Turbofan will take care of the
   // lowering.
   const Operator* call = javascript()->CallRuntime(functionId, reg_count);
   Node* value = ProcessCallRuntimeArguments(call, receiver, reg_count);
   environment()->BindAccumulator(value, Environment::kAttachFrameState);
+}
+
+bool BytecodeGraphBuilder::TryBuildSourceDialectKeyConstant(
+    interpreter::Register first_arg) {
+  auto arg = [&](int i) {
+    return environment()->LookupRegister(
+        interpreter::Register(first_arg.index() + i));
+  };
+  Node* receiver = arg(0);
+  HeapObjectMatcher key(arg(1));
+  NumberMatcher source_dialect(arg(2));
+  NumberMatcher slot(arg(3));
+  if (!key.HasResolvedValue() || !source_dialect.HasResolvedValue() ||
+      !slot.HasResolvedValue() || slot.ResolvedValue() < 0) {
+    return false;
+  }
+  HeapObjectRef key_ref = key.Ref(broker());
+  if (!key_ref.IsName()) return false;
+  ZoneVector<MapRef> maps(local_zone());
+  FeedbackSource feedback =
+      CreateFeedbackSource(static_cast<int>(slot.ResolvedValue()));
+  OptionalNameRef result = TryFoldSourceDialectKey(
+      broker(), feedback, key_ref.AsName(),
+      static_cast<SourceDialect>(source_dialect.ResolvedValue()), &maps);
+  if (!result.has_value()) return false;
+
+  // The result holds for receivers with these maps.
+  ZoneHandleSet<Map> map_set;
+  CheckMapsFlags flags = CheckMapsFlag::kNone;
+  for (MapRef map : maps) {
+    map_set.insert(map.object(), graph_zone());
+    if (map.is_migration_target()) {
+      flags |= CheckMapsFlag::kTryMigrateInstance;
+    }
+  }
+  receiver = NewNode(simplified()->CheckHeapObject(), receiver);
+  NewNode(simplified()->CheckMaps(flags, map_set, feedback), receiver);
+  environment()->BindAccumulator(jsgraph()->Constant(*result, broker()));
+  return true;
 }
 
 void BytecodeGraphBuilder::VisitThrow() {

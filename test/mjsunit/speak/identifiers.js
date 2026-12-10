@@ -375,6 +375,56 @@ o.name = 'n';
   check();
 }
 
+// Stores, destructuring and "in" in every tier.
+{
+  const f = evalWithDialect('js-spa', `
+(función (o, v) {
+  o.longitud = v;
+  const {longitud: l} = o;
+  devuelve [l, 'longitud' en o];
+});
+`);
+  %PrepareFunctionForOptimization(f);
+  const check = () => {
+    const arreglo = [1, 2, 3];
+    assertEquals([1, true], f(arreglo, 1));
+    assertEquals([1], arreglo);
+    const datos = {};
+    assertEquals([4, true], f(datos, 4));
+    assertEquals(['longitud'], Object.keys(datos));
+  };
+  check();
+  %CompileBaseline(f);
+  check();
+  %OptimizeMaglevOnNextCall(f);
+  check();
+  %OptimizeFunctionOnNextCall(f);
+  check();
+}
+
+// Optimized code takes resolutions as constants, and gives them up when the
+// prototype chain changes.
+for (const tier of ['maglev', 'turbofan']) {
+  const lee = evalWithDialect('js-spa', `(función (o) { devuelve o.longitud; })`);
+  const proto = {};
+  const o = Object.create(proto);
+  o.longitud = 'escrito';
+  %PrepareFunctionForOptimization(lee);
+  assertEquals('escrito', lee(o));
+  assertEquals('escrito', lee(o));
+  if (tier === 'maglev') {
+    %OptimizeMaglevOnNextCall(lee);
+  } else {
+    %OptimizeFunctionOnNextCall(lee);
+  }
+  assertEquals('escrito', lee(o));
+  Object.setPrototypeOf(proto, Array.prototype);
+  // Array.prototype.length
+  assertEquals(0, lee(o));
+  // A receiver with another map.
+  assertEquals(2, lee([1, 2]));
+}
+
 // Resolutions follow changes to the prototype chain.
 {
   const lee = evalWithDialect('js-spa', `(o) => o.longitud`);

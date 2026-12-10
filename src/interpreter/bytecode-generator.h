@@ -97,7 +97,10 @@ class BytecodeGenerator final : public AstVisitor<BytecodeGenerator> {
     static AssignmentLhsData NamedProperty(Expression* object_expr,
                                            Register object,
                                            const AstRawString* name);
-    static AssignmentLhsData KeyedProperty(Register object, Register key);
+    // |store_slot|, if valid, is the slot the store uses; it is allocated
+    // early when the key's resolution refers to it (BuildDialectKey).
+    static AssignmentLhsData KeyedProperty(Register object, Register key,
+                                           FeedbackSlot store_slot = {});
     static AssignmentLhsData PrivateMethodOrAccessor(AssignType type,
                                                      Property* property,
                                                      Register object,
@@ -140,6 +143,10 @@ class BytecodeGenerator final : public AstVisitor<BytecodeGenerator> {
       DCHECK(assign_type_ == NAMED_PROPERTY);
       return name_;
     }
+    FeedbackSlot keyed_store_slot() const {
+      DCHECK_EQ(assign_type_, KEYED_PROPERTY);
+      return keyed_store_slot_;
+    }
     RegisterList super_property_args() const {
       DCHECK(assign_type_ == NAMED_SUPER_PROPERTY ||
              assign_type_ == KEYED_SUPER_PROPERTY);
@@ -174,6 +181,8 @@ class BytecodeGenerator final : public AstVisitor<BytecodeGenerator> {
     Register key_;
     Expression* object_expr_;
     const AstRawString* name_;
+    // KEYED_PROPERTY only.
+    FeedbackSlot keyed_store_slot_;
   };
 
   void GenerateBytecodeBody();
@@ -253,8 +262,11 @@ class BytecodeGenerator final : public AstVisitor<BytecodeGenerator> {
   // dialect name or a dynamic key of a dialect other than js-eng.
   bool NeedsDialectKey(const Expression* key) const;
   // Replaces the key |key| in the accumulator with the key it stands for on
-  // |object| (Runtime_SourceDialectKey), if NeedsDialectKey.
-  void BuildDialectKey(Register object, const Expression* key);
+  // |object| (Runtime_SourceDialectKey), if NeedsDialectKey. |slot| is the
+  // feedback slot of the property access that uses the result, if any;
+  // optimizing compilers read its receiver maps to fold the result.
+  void BuildDialectKey(Register object, const Expression* key,
+                       FeedbackSlot slot = FeedbackSlot());
 
   void BuildLoadNamedProperty(const Expression* object_expr, Register object,
                               const AstRawString* name);
