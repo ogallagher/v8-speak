@@ -4,7 +4,9 @@
 #include <vector>
 
 #include "src/base/bits.h"
+#include "src/execution/frames-inl.h"
 #include "src/execution/isolate.h"
+#include "src/execution/protectors-inl.h"
 #include "src/heap/factory.h"
 #include "src/heap/heap-inl.h"
 #include "src/objects/cell-inl.h"
@@ -15,8 +17,10 @@
 #include "src/objects/js-objects-inl.h"
 #include "src/objects/lookup-inl.h"
 #include "src/objects/prototype-inl.h"
+#include "src/objects/script-inl.h"
 #include "src/objects/slots-inl.h"
 #include "src/objects/string-inl.h"
+#include "src/parsing/parse-info.h"
 #include "src/roots/roots-inl.h"
 
 namespace v8 {
@@ -649,6 +653,70 @@ Handle<String> SourceDialectCustomKey(Isolate* isolate,
                                       CoreIdentifierIndex index) {
   DCHECK_LT(index, kCoreIdentifierCount);
   return NewCustomKey(isolate, index);
+}
+
+void SourceDialectNoteScript(Isolate* isolate, Script script) {
+  if (Protectors::IsJsEngOnlyIntact(isolate) &&
+      ScriptSourceDialect(script) != SourceDialect::kJsEng) {
+    Protectors::InvalidateJsEngOnly(isolate);
+  }
+}
+
+SourceDialect SourceDialectOfCaller(Isolate* isolate) {
+  if (Protectors::IsJsEngOnlyIntact(isolate)) return SourceDialect::kJsEng;
+  DebuggableStackFrameIterator it(isolate);
+  if (it.done() || !it.is_javascript()) return SourceDialect::kJsEng;
+  FrameSummary summary = it.GetTopValidFrame();
+  Object script = *summary.script();
+  if (!script.IsScript() || !Script::cast(script).IsUserJavaScript()) {
+    return SourceDialect::kJsEng;
+  }
+  return ScriptSourceDialect(Script::cast(script));
+}
+
+Handle<Object> SourceDialectCallerKey(Isolate* isolate,
+                                      Handle<Object> receiver,
+                                      Handle<Object> key) {
+  if (!key->IsString()) return key;
+  return SourceDialectResolveKey(isolate, receiver, key,
+                                 SourceDialectOfCaller(isolate));
+}
+
+Handle<FixedArray> SourceDialectKeyNames(Isolate* isolate,
+                                         Handle<Object> receiver,
+                                         Handle<FixedArray> keys,
+                                         SourceDialect source_dialect) {
+  if (source_dialect == SourceDialect::kJsEng) return keys;
+  Handle<FixedArray> names = isolate->factory()->CopyFixedArray(keys);
+  for (int i = 0; i < names->length(); i++) {
+    Handle<Object> key(names->get(i), isolate);
+    Handle<Object> name =
+        SourceDialectKeyName(isolate, receiver, key, source_dialect);
+    if (*name != *key) names->set(i, *name);
+  }
+  return names;
+}
+
+Handle<Object> SourceDialectFunctionName(Isolate* isolate,
+                                         Handle<JSFunction> function,
+                                         Handle<Object> name) {
+  if (!name->IsString() || function->shared().IsUserJavaScript()) {
+    return name;
+  }
+  SourceDialect source_dialect = SourceDialectOfCaller(isolate);
+  if (source_dialect == SourceDialect::kJsEng) return name;
+  Handle<String> string =
+      isolate->factory()->InternalizeString(Handle<String>::cast(name));
+  // Builtin names are canonical names or other names, never custom keys or
+  // dialect spellings, which map to collisions.
+  Object spelling;
+  if (IsCustomKey(*string) ||
+      !Lookup(isolate, source_dialect, TableKind::kToString, string,
+              &spelling) ||
+      !spelling.IsString()) {
+    return name;
+  }
+  return handle(String::cast(spelling), isolate);
 }
 
 }  // namespace internal

@@ -24,6 +24,12 @@ class Protectors : public AllStatic {
   V(ArraySpeciesLookupChain, ArraySpeciesProtector, array_species_protector)  \
   V(IsConcatSpreadableLookupChain, IsConcatSpreadableProtector,               \
     is_concat_spreadable_protector)                                           \
+  /* The JsEngOnly protector is intact while every script compiled in the  */ \
+  /* isolate is js-eng. Builtins that convert property keys for the source */ \
+  /* dialect of their caller (see SourceDialectOfCaller) skip finding the  */ \
+  /* caller while it is intact. It is invalidated when a script in another */ \
+  /* source dialect is compiled.                                           */ \
+  V(JsEngOnly, JsEngOnlyProtector, js_eng_only_protector)                     \
   V(NoElements, NoElementsProtector, no_elements_protector)                   \
                                                                               \
   V(MegaDOM, MegaDOMProtector, mega_dom_protector)                            \

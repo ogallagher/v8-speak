@@ -23,6 +23,7 @@
 #include "src/objects/shared-function-info.h"
 #include "src/objects/slots.h"
 #include "src/objects/visitors.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/snapshot/object-deserializer.h"
 #include "src/snapshot/snapshot-utils.h"
 #include "src/snapshot/snapshot.h"
@@ -327,6 +328,7 @@ class StressOffThreadDeserializeThread final : public base::Thread {
 void FinalizeDeserialization(Isolate* isolate,
                              Handle<SharedFunctionInfo> result,
                              const base::ElapsedTimer& timer) {
+  SourceDialectNoteScript(isolate, Script::cast(result->script()));
   const bool log_code_creation =
       isolate->v8_file_logger()->is_listening_to_code_events() ||
       isolate->is_profiling() ||

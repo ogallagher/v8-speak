@@ -21,6 +21,7 @@
 #include "src/objects/module-inl.h"
 #include "src/objects/property-details.h"
 #include "src/objects/prototype.h"
+#include "src/parsing/source-dialect-view.h"
 
 namespace v8 {
 namespace internal {
@@ -388,6 +389,7 @@ void Accessors::FunctionNameGetter(
   Handle<JSFunction> function =
       Handle<JSFunction>::cast(Utils::OpenHandle(*info.Holder()));
   Handle<Object> result = JSFunction::GetName(isolate, function);
+  result = SourceDialectFunctionName(isolate, function, result);
   info.GetReturnValue().Set(Utils::ToLocal(result));
 }
 

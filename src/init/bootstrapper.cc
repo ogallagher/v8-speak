@@ -6388,8 +6388,9 @@ bool Genesis::InstallExtension(Isolate* isolate,
 
 void Genesis::CollectSourceDialectBuiltinObjects() {
   // Walks the objects reachable from the global object and the native
-  // context's slots, through prototypes, data property values and accessor
-  // functions.
+  // context's slots, through prototypes (also of the maps in those slots),
+  // data property values, accessor functions and the prototype property of
+  // functions, which is a native accessor.
   Handle<ObjectHashSet> visited = ObjectHashSet::New(isolate(), 4096);
   std::vector<Handle<JSReceiver>> objects;
   std::vector<Handle<JSReceiver>> worklist;
@@ -6403,12 +6404,23 @@ void Genesis::CollectSourceDialectBuiltinObjects() {
   };
   visit(native_context()->global_object());
   for (int i = 0; i < Context::NATIVE_CONTEXT_SLOTS; i++) {
-    visit(native_context()->get(i));
+    Object slot = native_context()->get(i);
+    if (slot.IsMap()) {
+      visit(Map::cast(slot).prototype());
+    } else {
+      visit(slot);
+    }
   }
   while (!worklist.empty()) {
     Handle<JSReceiver> receiver = worklist.back();
     worklist.pop_back();
     visit(receiver->map().prototype());
+    if (receiver->IsJSFunction()) {
+      JSFunction function = JSFunction::cast(*receiver);
+      if (function.has_prototype_slot() && function.has_prototype()) {
+        visit(function.prototype());
+      }
+    }
     if (!receiver->IsJSObject() || receiver->IsJSGlobalProxy()) continue;
     Handle<FixedArray> keys =
         KeyAccumulator::GetKeys(isolate(), receiver, KeyCollectionMode::kOwnOnly,

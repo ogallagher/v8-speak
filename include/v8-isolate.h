@@ -536,6 +536,8 @@ class V8_EXPORT Isolate {
     kDurationFormat = 117,
     kInvalidatedNumberStringPrototypeNoReplaceProtector = 118,
     kRegExpUnicodeSetIncompatibilitiesWithUnicodeMode = 119,  // Unused.
+    // v8-speak: a script in a source dialect other than js-eng was compiled.
+    kInvalidatedJsEngOnlyProtector = 120,
 
     // If you add new values here, you'll also need to update Chromium's:
     // web_feature.mojom, use_counter_callback.cc, and enums.xml. V8 changes to

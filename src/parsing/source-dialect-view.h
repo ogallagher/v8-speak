@@ -42,7 +42,9 @@ namespace internal {
 
 class FixedArray;
 class Isolate;
+class JSFunction;
 class JSReceiver;
+class Script;
 class String;
 
 // The first character of a custom key. It is a Unicode noncharacter, which
@@ -329,6 +331,42 @@ V8_EXPORT_PRIVATE Handle<Object> SourceDialectKeyName(
 // Returns the internalized custom key of core identifier |index|.
 V8_EXPORT_PRIVATE Handle<String> SourceDialectCustomKey(
     Isolate* isolate, CoreIdentifierIndex index);
+
+// Builtin boundaries. Builtins that turn strings into property keys, or
+// property keys into strings, do so for the JavaScript code that called them:
+// they apply the view of the caller's source dialect.
+
+// Invalidates the JsEngOnly protector if |script| is in a source dialect other
+// than js-eng. Called when a script is compiled or deserialized, before any of
+// its code runs.
+V8_EXPORT_PRIVATE void SourceDialectNoteScript(Isolate* isolate,
+                                               Script script);
+
+// Returns the source dialect of the JavaScript code that called the running
+// builtin: the dialect of the script of the topmost frame of user JavaScript.
+// Returns js-eng without such a frame, and without looking for one while the
+// JsEngOnly protector is intact.
+V8_EXPORT_PRIVATE SourceDialect SourceDialectOfCaller(Isolate* isolate);
+
+// Returns the property key that |key|, which the calling JavaScript code
+// passed to a builtin, stands for on |receiver|: SourceDialectResolveKey in
+// the caller's source dialect.
+V8_EXPORT_PRIVATE Handle<Object> SourceDialectCallerKey(
+    Isolate* isolate, Handle<Object> receiver, Handle<Object> key);
+
+// Returns |keys|, own property keys of |receiver|, as |source_dialect| code
+// sees them: each key replaced by SourceDialectKeyName. Returns |keys| itself
+// for js-eng, and a new array otherwise.
+V8_EXPORT_PRIVATE Handle<FixedArray> SourceDialectKeyNames(
+    Isolate* isolate, Handle<Object> receiver, Handle<FixedArray> keys,
+    SourceDialect source_dialect);
+
+// Returns |name|, the name of |function|, as the calling JavaScript code sees
+// it. The name of a builtin function that is a canonical name shows as the
+// caller's spelling (Array.from's name is "desde" in js-spa). The names of
+// user functions are as written.
+V8_EXPORT_PRIVATE Handle<Object> SourceDialectFunctionName(
+    Isolate* isolate, Handle<JSFunction> function, Handle<Object> name);
 
 }  // namespace internal
 }  // namespace v8

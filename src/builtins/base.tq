@@ -1328,6 +1328,14 @@ extern macro IsArraySpeciesProtectorCellInvalid(): bool;
 extern macro IsIsConcatSpreadableProtectorCellInvalid(): bool;
 extern macro IsTypedArraySpeciesProtectorCellInvalid(): bool;
 extern macro IsPromiseSpeciesProtectorCellInvalid(): bool;
+extern macro IsJsEngOnlyProtectorCellInvalid(): bool;
+extern macro CallerSourceDialect(implicit context: Context)(): Smi;
+extern macro SourceDialectKeyOn(implicit context: Context)(
+    JSAny, AnyName, Smi): AnyName;
+extern macro SourceDialectCallerKey(implicit context: Context)(
+    JSAny, AnyName): AnyName;
+extern transitioning macro SourceDialectPropertyKeyOn(
+    implicit context: Context)(JSAny, JSAny, Smi): JSAny;
 extern macro IsMockArrayBufferAllocatorFlag(): bool;
 extern macro HasBuiltinSubclassingFlag(): bool;
 extern macro IsPrototypeTypedArrayPrototype(implicit context: Context)(Map):

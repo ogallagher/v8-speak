@@ -382,6 +382,7 @@ bool DebugEvaluate::IsSideEffectFreeIntrinsic(Runtime::FunctionId id) {
   V(SourceDialectClassKey)                    \
   V(SourceDialectKeyName)                     \
   V(SourceDialectLoadLookupSlot)              \
+  V(SourceDialectOfCaller)                    \
   V(SourceDialectLoadLookupSlotForCall)       \
   V(SourceDialectSuperKey)                    \
   V(ObjectValues)                             \
@@ -876,6 +877,9 @@ DebugInfo::SideEffectState BuiltinGetSideEffectState(Builtin id) {
     case Builtin::kReflectIsExtensible:
     case Builtin::kReflectOwnKeys:
     // Internal.
+    // Resolves a property key for source dialect code; it only fills the
+    // source_dialect_key_cache.
+    case Builtin::kSourceDialectKey:
     case Builtin::kStrictPoisonPillThrower:
     case Builtin::kAllocateInYoungGeneration:
     case Builtin::kAllocateInOldGeneration:

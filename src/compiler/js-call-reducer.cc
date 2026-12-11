@@ -30,6 +30,7 @@
 #include "src/compiler/state-values-utils.h"
 #include "src/compiler/type-cache.h"
 #include "src/compiler/use-info.h"
+#include "src/execution/protectors.h"
 #include "src/flags/flags.h"
 #include "src/ic/call-optimization.h"
 #include "src/objects/elements-kind.h"
@@ -3162,7 +3163,24 @@ Reduction JSCallReducer::ReduceObjectCreate(Node* node) {
 }
 
 // ES section #sec-reflect.get
+namespace {
+
+// Returns whether every script compiled so far is js-eng (the JsEngOnly
+// protector is intact). Builtins resolve the property keys that code in other
+// source dialects passes them (see SourceDialectOfCaller), so a reduction that
+// skips such a builtin is valid only for js-eng code, the only code there is
+// while this holds. It stays valid after: js-eng code needs no resolution.
+bool IsJsEngOnly(JSHeapBroker* broker, Factory* factory) {
+  PropertyCellRef protector =
+      MakeRef(broker, factory->js_eng_only_protector());
+  protector.CacheAsProtector(broker);
+  return protector.value(broker).AsSmi() == Protectors::kProtectorValid;
+}
+
+}  // namespace
+
 Reduction JSCallReducer::ReduceReflectGet(Node* node) {
+  if (!IsJsEngOnly(broker(), factory())) return NoChange();
   JSCallNode n(node);
   CallParameters const& p = n.Parameters();
   int arity = p.arity_without_implicit_args();
@@ -3237,6 +3255,7 @@ Reduction JSCallReducer::ReduceReflectGet(Node* node) {
 
 // ES section #sec-reflect.has
 Reduction JSCallReducer::ReduceReflectHas(Node* node) {
+  if (!IsJsEngOnly(broker(), factory())) return NoChange();
   JSCallNode n(node);
   Node* target = n.ArgumentOrUndefined(0, jsgraph());
   Node* key = n.ArgumentOrUndefined(1, jsgraph());

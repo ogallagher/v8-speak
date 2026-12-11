@@ -9,6 +9,7 @@
 #include "src/objects/lookup.h"
 #include "src/objects/objects-inl.h"
 #include "src/objects/property-descriptor.h"
+#include "src/parsing/source-dialect-view.h"
 
 namespace v8 {
 namespace internal {
@@ -34,6 +35,7 @@ BUILTIN(ReflectDefineProperty) {
   Handle<Name> name;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, name,
                                      Object::ToName(isolate, key));
+  name = Handle<Name>::cast(SourceDialectCallerKey(isolate, target, name));
 
   PropertyDescriptor desc;
   if (!PropertyDescriptor::ToPropertyDescriptor(isolate, attributes, &desc)) {
@@ -65,6 +67,8 @@ BUILTIN(ReflectOwnKeys) {
       KeyAccumulator::GetKeys(isolate, Handle<JSReceiver>::cast(target),
                               KeyCollectionMode::kOwnOnly, ALL_PROPERTIES,
                               GetKeysConversion::kConvertToString));
+  keys = SourceDialectKeyNames(isolate, target, keys,
+                               SourceDialectOfCaller(isolate));
   return *isolate->factory()->NewJSArrayWithElements(keys);
 }
 
@@ -86,6 +90,7 @@ BUILTIN(ReflectSet) {
   Handle<Name> name;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, name,
                                      Object::ToName(isolate, key));
+  name = Handle<Name>::cast(SourceDialectCallerKey(isolate, target, name));
 
   PropertyKey lookup_key(isolate, name);
   LookupIterator it(isolate, receiver, lookup_key,

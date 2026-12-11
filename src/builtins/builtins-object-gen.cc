@@ -135,6 +135,11 @@ void ObjectEntriesValuesBuiltinsAssembler::GetOwnValuesOrEntries(
       if_call_runtime(this, Label::kDeferred),
       if_no_properties(this, Label::kDeferred);
 
+  if (collect_type == CollectType::kEntries) {
+    // The runtime shows the keys to source dialect code.
+    GotoIf(IsJsEngOnlyProtectorCellInvalid(), &if_call_runtime);
+  }
+
   TNode<Map> map = LoadMap(receiver);
   GotoIfNot(IsJSObjectMap(map), &if_call_runtime);
   GotoIfMapHasSlowProperties(map, &if_call_runtime);
@@ -334,6 +339,9 @@ TF_BUILTIN(ObjectPrototypeHasOwnProperty, ObjectBuiltinsAssembler) {
   Branch(TaggedIsSmi(object), &to_primitive, &if_objectisnotsmi);
   BIND(&if_objectisnotsmi);
 
+  // The runtime resolves the keys of source dialect code.
+  GotoIf(IsJsEngOnlyProtectorCellInvalid(), &call_runtime);
+
   TNode<HeapObject> heap_object = CAST(object);
 
   TNode<Map> map = LoadMap(heap_object);
@@ -431,6 +439,9 @@ TF_BUILTIN(ObjectKeys, ObjectBuiltinsAssembler) {
   TVARIABLE(FixedArrayBase, var_elements);
   Label if_empty(this, Label::kDeferred), if_empty_elements(this),
       if_fast(this), if_slow(this, Label::kDeferred), if_join(this);
+
+  // The runtime shows the keys to source dialect code.
+  GotoIf(IsJsEngOnlyProtectorCellInvalid(), &if_slow);
 
   // Check if the {object} has a usable enum cache.
   GotoIf(TaggedIsSmi(object), &if_slow);
@@ -552,6 +563,9 @@ TF_BUILTIN(ObjectGetOwnPropertyNames, ObjectBuiltinsAssembler) {
   Label if_empty(this, Label::kDeferred), if_empty_elements(this),
       if_fast(this), try_fast(this, Label::kDeferred),
       if_slow(this, Label::kDeferred), if_join(this);
+
+  // The runtime shows the keys to source dialect code.
+  GotoIf(IsJsEngOnlyProtectorCellInvalid(), &if_slow);
 
   // Take the slow path if the {object} IsCustomElementsReceiverInstanceType or
   // has any elements.
@@ -1382,7 +1396,8 @@ TF_BUILTIN(ObjectGetOwnPropertyDescriptor, ObjectBuiltinsAssembler) {
   TNode<JSReceiver> object = ToObject_Inline(context, object_input);
 
   // 2. Let key be ? ToPropertyKey(P).
-  key = CallBuiltin(Builtin::kToName, context, key);
+  key = SourceDialectCallerKey(
+      context, object, CAST(CallBuiltin(Builtin::kToName, context, key)));
 
   // 3. Let desc be ? obj.[[GetOwnProperty]](key).
   TNode<Object> desc =

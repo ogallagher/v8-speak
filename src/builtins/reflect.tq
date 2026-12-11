@@ -70,7 +70,8 @@ ReflectGet(js-implicit context: NativeContext)(...arguments): JSAny {
   const objectJSReceiver = Cast<JSReceiver>(object)
       otherwise ThrowTypeError(MessageTemplate::kCalledOnNonObject, 'Reflect.get');
   const propertyKey: JSAny = arguments[1];
-  const name: AnyName = ToName(propertyKey);
+  const name: AnyName =
+      SourceDialectCallerKey(objectJSReceiver, ToName(propertyKey));
   const receiver: JSAny =
       arguments.length > 2 ? arguments[2] : objectJSReceiver;
   return GetPropertyWithReceiver(
@@ -83,7 +84,10 @@ transitioning javascript builtin ReflectDeleteProperty(
   const objectJSReceiver = Cast<JSReceiver>(object)
       otherwise ThrowTypeError(
       MessageTemplate::kCalledOnNonObject, 'Reflect.deleteProperty');
-  return DeleteProperty(objectJSReceiver, key, LanguageMode::kSloppy);
+  return DeleteProperty(
+      objectJSReceiver, SourceDialectPropertyKeyOn(
+          objectJSReceiver, key, CallerSourceDialect()),
+      LanguageMode::kSloppy);
 }
 
 // ES section #sec-reflect.has
@@ -92,7 +96,10 @@ ReflectHas(js-implicit context: NativeContext)(
     object: JSAny, key: JSAny): JSAny {
   const objectJSReceiver = Cast<JSReceiver>(object)
       otherwise ThrowTypeError(MessageTemplate::kCalledOnNonObject, 'Reflect.has');
-  return HasProperty(objectJSReceiver, key);
+  return HasProperty(
+      objectJSReceiver,
+      SourceDialectPropertyKeyOn(
+          objectJSReceiver, key, CallerSourceDialect()));
 }
 
 extern transitioning builtin GetOwnPropertyDescriptor(
@@ -105,7 +112,7 @@ ReflectGetOwnPropertyDescriptor(js-implicit context: NativeContext)(
   const targetReceiver = Cast<JSReceiver>(target)
       otherwise ThrowTypeError(
       MessageTemplate::kCalledOnNonObject, 'Reflect.getOwnPropertyDescriptor');
-  const name = ToName(propertyKey);
+  const name = SourceDialectCallerKey(targetReceiver, ToName(propertyKey));
 
   const desc = GetOwnPropertyDescriptor(targetReceiver, name);
   return object::FromPropertyDescriptor(desc);

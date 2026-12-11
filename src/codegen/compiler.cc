@@ -60,6 +60,7 @@
 #include "src/parsing/parsing.h"
 #include "src/parsing/pending-compilation-error-handler.h"
 #include "src/parsing/scanner-character-streams.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/snapshot/code-serializer.h"
 #include "src/utils/ostreams.h"
 #include "src/zone/zone-list-inl.h"  // crbug.com/v8/8816
@@ -1381,6 +1382,7 @@ void FinalizeUnoptimizedCompilation(
     const UnoptimizedCompileState* compile_state,
     const FinalizeUnoptimizedCompilationDataList&
         finalize_unoptimized_compilation_data_list) {
+  SourceDialectNoteScript(isolate, *script);
   if (compile_state->pending_error_handler()->has_pending_warnings()) {
     compile_state->pending_error_handler()->ReportWarnings(isolate, script);
   }

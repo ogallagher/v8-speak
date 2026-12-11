@@ -32,6 +32,7 @@
 #include "src/objects/ordered-hash-table-inl.h"
 #include "src/objects/property-cell.h"
 #include "src/objects/property-descriptor-object.h"
+#include "src/parsing/source-dialect.h"
 #include "src/roots/roots.h"
 
 namespace v8 {
@@ -6481,6 +6482,67 @@ TNode<BoolT> CodeStubAssembler::IsNoElementsProtectorCellInvalid() {
   TNode<PropertyCell> cell = NoElementsProtectorConstant();
   TNode<Object> cell_value = LoadObjectField(cell, PropertyCell::kValueOffset);
   return TaggedEqual(cell_value, invalid);
+}
+
+TNode<BoolT> CodeStubAssembler::IsJsEngOnlyProtectorCellInvalid() {
+  TNode<Smi> invalid = SmiConstant(Protectors::kProtectorInvalid);
+  TNode<PropertyCell> cell = JsEngOnlyProtectorConstant();
+  TNode<Object> cell_value = LoadObjectField(cell, PropertyCell::kValueOffset);
+  return TaggedEqual(cell_value, invalid);
+}
+
+TNode<Smi> CodeStubAssembler::CallerSourceDialect(TNode<Context> context) {
+  TVARIABLE(Smi, result,
+            SmiConstant(static_cast<int>(SourceDialect::kJsEng)));
+  Label done(this), find(this, Label::kDeferred);
+  Branch(IsJsEngOnlyProtectorCellInvalid(), &find, &done);
+  BIND(&find);
+  result = CAST(CallRuntime(Runtime::kSourceDialectOfCaller, context));
+  Goto(&done);
+  BIND(&done);
+  return result.value();
+}
+
+TNode<Name> CodeStubAssembler::SourceDialectKeyOn(TNode<Context> context,
+                                                  TNode<Object> receiver,
+                                                  TNode<Name> key,
+                                                  TNode<Smi> source_dialect) {
+  TVARIABLE(Name, result, key);
+  Label done(this), resolve(this, Label::kDeferred);
+  GotoIf(TaggedEqual(source_dialect,
+                     SmiConstant(static_cast<int>(SourceDialect::kJsEng))),
+         &done);
+  Branch(IsString(key), &resolve, &done);
+  BIND(&resolve);
+  // The key is not used by a property access with feedback.
+  result = CAST(CallBuiltin(Builtin::kSourceDialectKey, context, receiver, key,
+                            source_dialect, SmiConstant(-1)));
+  Goto(&done);
+  BIND(&done);
+  return result.value();
+}
+
+TNode<Name> CodeStubAssembler::SourceDialectCallerKey(TNode<Context> context,
+                                                      TNode<Object> receiver,
+                                                      TNode<Name> key) {
+  return SourceDialectKeyOn(context, receiver, key,
+                            CallerSourceDialect(context));
+}
+
+TNode<Object> CodeStubAssembler::SourceDialectPropertyKeyOn(
+    TNode<Context> context, TNode<Object> receiver, TNode<Object> key,
+    TNode<Smi> source_dialect) {
+  TVARIABLE(Object, result, key);
+  Label done(this), resolve(this, Label::kDeferred);
+  Branch(TaggedEqual(source_dialect,
+                     SmiConstant(static_cast<int>(SourceDialect::kJsEng))),
+         &done, &resolve);
+  BIND(&resolve);
+  TNode<Name> name = CAST(CallBuiltin(Builtin::kToName, context, key));
+  result = SourceDialectKeyOn(context, receiver, name, source_dialect);
+  Goto(&done);
+  BIND(&done);
+  return result.value();
 }
 
 TNode<BoolT> CodeStubAssembler::IsMegaDOMProtectorCellInvalid() {

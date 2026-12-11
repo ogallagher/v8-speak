@@ -78,6 +78,7 @@ enum class PrimitiveType { kBoolean, kNumber, kString, kSymbol };
     AsyncIteratorValueUnwrapSharedFun)                                         \
   V(IsConcatSpreadableProtector, is_concat_spreadable_protector,               \
     IsConcatSpreadableProtector)                                               \
+  V(JsEngOnlyProtector, js_eng_only_protector, JsEngOnlyProtector)             \
   V(MapIteratorProtector, map_iterator_protector, MapIteratorProtector)        \
   V(NoElementsProtector, no_elements_protector, NoElementsProtector)           \
   V(MegaDOMProtector, mega_dom_protector, MegaDOMProtector)                    \
@@ -2564,6 +2565,26 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
   TNode<BoolT> InstanceTypeEqual(TNode<Int32T> instance_type, int type);
   TNode<BoolT> IsNoElementsProtectorCellInvalid();
   TNode<BoolT> IsMegaDOMProtectorCellInvalid();
+  TNode<BoolT> IsJsEngOnlyProtectorCellInvalid();
+
+  // Returns the source dialect of the JavaScript code that called the running
+  // builtin, as a Smi (see SourceDialectOfCaller).
+  TNode<Smi> CallerSourceDialect(TNode<Context> context);
+  // Returns the property key that |key|, which code in |source_dialect| (a
+  // Smi) passed to a builtin, stands for on |receiver| (see
+  // SourceDialectResolveKey).
+  TNode<Name> SourceDialectKeyOn(TNode<Context> context,
+                                 TNode<Object> receiver, TNode<Name> key,
+                                 TNode<Smi> source_dialect);
+  // SourceDialectKeyOn in the source dialect of the caller.
+  TNode<Name> SourceDialectCallerKey(TNode<Context> context,
+                                     TNode<Object> receiver, TNode<Name> key);
+  // Returns |key| in js-eng, and SourceDialectKeyOn of ToName(|key|) in other
+  // source dialects.
+  TNode<Object> SourceDialectPropertyKeyOn(TNode<Context> context,
+                                           TNode<Object> receiver,
+                                           TNode<Object> key,
+                                           TNode<Smi> source_dialect);
   TNode<BoolT> IsAlwaysSharedSpaceJSObjectInstanceType(
       TNode<Int32T> instance_type);
   TNode<BoolT> IsArrayIteratorProtectorCellInvalid();

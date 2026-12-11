@@ -12,6 +12,7 @@
 #include "src/execution/messages.h"
 #include "src/handles/maybe-handles.h"
 #include "src/heap/heap-inl.h"  // For ToBoolean. TODO(jkummerow): Drop.
+#include "src/objects/js-array-inl.h"
 #include "src/objects/map-updater.h"
 #include "src/objects/property-descriptor-object.h"
 #include "src/objects/property-descriptor.h"
@@ -320,6 +321,34 @@ RUNTIME_FUNCTION(Runtime_SourceDialectKeyName) {
   return *SourceDialectKeyName(isolate, receiver, key, source_dialect);
 }
 
+// Returns the source dialect of the JavaScript code that called the running
+// builtin, as a Smi; see SourceDialectOfCaller.
+RUNTIME_FUNCTION(Runtime_SourceDialectOfCaller) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(0, args.length());
+  return Smi::FromInt(static_cast<int>(SourceDialectOfCaller(isolate)));
+}
+
+namespace {
+
+// Replaces the key of each of |entries|, new [key, value] arrays of own
+// properties of |receiver|, by the string that shows it to the calling code.
+void SourceDialectShowEntryKeys(Isolate* isolate, Handle<JSReceiver> receiver,
+                                Handle<FixedArray> entries) {
+  SourceDialect source_dialect = SourceDialectOfCaller(isolate);
+  if (source_dialect == SourceDialect::kJsEng) return;
+  for (int i = 0; i < entries->length(); i++) {
+    JSArray entry = JSArray::cast(entries->get(i));
+    Handle<FixedArray> pair(FixedArray::cast(entry.elements()), isolate);
+    Handle<Object> key(pair->get(0), isolate);
+    Handle<Object> name =
+        SourceDialectKeyName(isolate, receiver, key, source_dialect);
+    pair->set(0, *name);
+  }
+}
+
+}  // namespace
+
 // ES #sec-object.keys
 RUNTIME_FUNCTION(Runtime_ObjectKeys) {
   HandleScope scope(isolate);
@@ -337,7 +366,8 @@ RUNTIME_FUNCTION(Runtime_ObjectKeys) {
       KeyAccumulator::GetKeys(isolate, receiver, KeyCollectionMode::kOwnOnly,
                               ENUMERABLE_STRINGS,
                               GetKeysConversion::kConvertToString));
-  return *keys;
+  return *SourceDialectKeyNames(isolate, receiver, keys,
+                                SourceDialectOfCaller(isolate));
 }
 
 // ES #sec-object.getOwnPropertyNames
@@ -359,7 +389,8 @@ RUNTIME_FUNCTION(Runtime_ObjectGetOwnPropertyNames) {
       KeyAccumulator::GetKeys(isolate, receiver, KeyCollectionMode::kOwnOnly,
                               SKIP_SYMBOLS,
                               GetKeysConversion::kConvertToString));
-  return *keys;
+  return *SourceDialectKeyNames(isolate, receiver, keys,
+                                SourceDialectOfCaller(isolate));
 }
 
 RUNTIME_FUNCTION(Runtime_ObjectGetOwnPropertyNamesTryFast) {
@@ -389,7 +420,8 @@ RUNTIME_FUNCTION(Runtime_ObjectGetOwnPropertyNamesTryFast) {
                                 GetKeysConversion::kConvertToString));
   }
 
-  return *keys;
+  return *SourceDialectKeyNames(isolate, receiver, keys,
+                                SourceDialectOfCaller(isolate));
 }
 
 // ES6 19.1.3.2
@@ -399,11 +431,19 @@ RUNTIME_FUNCTION(Runtime_ObjectHasOwnProperty) {
 
   // TODO(ishell): To improve performance, consider performing the to-string
   // conversion of {property} before calling into the runtime.
+  Handle<Object> object = args.at(0);
+  // The key as the calling code means it on |object|.
+  SourceDialect source_dialect = SourceDialectOfCaller(isolate);
+  if (source_dialect != SourceDialect::kJsEng) {
+    ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+        isolate, property, Object::ToPropertyKey(isolate, property));
+    property =
+        SourceDialectResolveKey(isolate, object, property, source_dialect);
+  }
+
   bool success;
   PropertyKey key(isolate, property, &success);
   if (!success) return ReadOnlyRoots(isolate).exception();
-
-  Handle<Object> object = args.at(0);
 
   if (object->IsJSModuleNamespace()) {
     LookupIterator it(isolate, object, key, LookupIterator::OWN);
@@ -731,6 +771,7 @@ RUNTIME_FUNCTION(Runtime_ObjectEntries) {
       isolate, entries,
       JSReceiver::GetOwnEntries(isolate, receiver,
                                 PropertyFilter::ENUMERABLE_STRINGS, true));
+  SourceDialectShowEntryKeys(isolate, receiver, entries);
   return *isolate->factory()->NewJSArrayWithElements(entries);
 }
 
@@ -745,6 +786,7 @@ RUNTIME_FUNCTION(Runtime_ObjectEntriesSkipFastPath) {
       isolate, entries,
       JSReceiver::GetOwnEntries(isolate, receiver,
                                 PropertyFilter::ENUMERABLE_STRINGS, false));
+  SourceDialectShowEntryKeys(isolate, receiver, entries);
   return *isolate->factory()->NewJSArrayWithElements(entries);
 }
 

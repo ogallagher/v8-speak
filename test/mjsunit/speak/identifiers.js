@@ -675,3 +675,129 @@ for (const dialect of kSpeakDialects) {
   %OptimizeFunctionOnNextCall(f);
   assertEquals(7, f(o));
 }
+
+// Prototypes that only their constructors reach are builtin objects too.
+assertEquals([2, 1970, 'function'], evalWithDialect('js-spa', `
+[nuevo Mapa([[1, 2], [3, 4]]).tamaño, nuevo Fecha(0).leeAñoCompletoUTC(),
+ tipode nuevo Mapa().claves]
+`));
+
+// Builtins that turn property keys into strings show each key to the code
+// that called them as that code's dialect sees it on the object, like for-in.
+{
+  const ver = evalWithDialect('js-spa', `
+(o) => [Objeto.leeNombresPropiedadesPropias(o), Refleja.clavesPropias(o),
+        Objeto.claves(o), Objeto.entradas(o)]
+`);
+  class A { static m = 1; }
+  assertEquals([['longitud', 'nombre', 'prototipo', 'm'],
+                ['longitud', 'nombre', 'prototipo', 'm'], ['m'], [['m', 1]]],
+               ver(A));
+  assertEquals([['0', 'longitud'], ['0', 'longitud'], ['0'], [['0', 5]]],
+               ver([5]));
+  // Plain data, written in either dialect; protocol names; Object.prototype
+  // names; custom keys by their names.
+  const datos = {longitud: 1, length: 2, value: 3, toString: 4};
+  datos['﷐name'] = 5;
+  const vistas = ['longitud', 'length', 'valor', 'aCadena', 'name'];
+  assertEquals([vistas, vistas, vistas,
+                [['longitud', 1], ['length', 2], ['valor', 3], ['aCadena', 4],
+                 ['name', 5]]],
+               ver(datos));
+  // Builtin objects.
+  const prototipo = ver(Array.prototype)[0];
+  assertTrue(prototipo.includes('pega'));
+  assertTrue(prototipo.includes('longitud'));
+  assertFalse(prototipo.includes('push'));
+  // js-eng code sees the keys as they are.
+  assertEquals(['length', 'name', 'prototype', 'm'],
+               Object.getOwnPropertyNames(A));
+  assertEquals(['value'], Object.keys({value: 1}));
+
+  // Descriptors are read under the names the caller sees the keys by.
+  const descriptores = evalWithDialect('js-spa', `
+(o) => Objeto.leeDescriptoresPropiedadesPropias(o)
+`)(A);
+  assertEquals(['longitud', 'nombre', 'prototipo', 'm'],
+               Object.keys(descriptores));
+  assertEquals('A', descriptores.nombre.value);
+}
+
+// Builtins that turn strings into property keys resolve them on the object for
+// the code that called them, like o[k].
+{
+  const [lecturas, escrituras] = evalWithDialect('js-spa', `
+función f() {}
+const datos = {longitud: 1, valor: 2};
+[[f.tienePropiedadPropia('nombre'), f.tienePropiedadPropia('name'),
+  Objeto.tienePropia(f, 'longitud'), Objeto.tienePropia(datos, 'longitud'),
+  datos.tienePropiedadPropia('length'), datos.propiedadEsEnumerable('valor'),
+  Refleja.lee(f, 'nombre'), Refleja.tiene([], 'longitud'),
+  Refleja.tiene({}, 'aCadena'), Refleja.tiene({}, 'toString'),
+  Objeto.leeDescriptorPropiedadPropia(f, 'nombre').valor,
+  Refleja.leeDescriptorPropiedadPropia(f, 'longitud').valor,
+  Mapa.prototipo.__buscaLector__('tamaño') ===
+      Objeto.leeDescriptorPropiedadPropia(Mapa.prototipo, 'tamaño').lee],
+ (función () {
+   const o = {};
+   const arr = [1, 2, 3];
+   Objeto.definePropiedad(o, 'valor', {valor: 1, enumerable: cierto});
+   Refleja.definePropiedad(o, 'luego', {valor: 2, enumerable: cierto});
+   Refleja.pon(arr, 'longitud', 1);
+   o.__defineLector__('hecho', () => 3);
+   const borrado = {valor: 4, otro: 5};
+   Refleja.borraPropiedad(borrado, 'valor');
+   devuelve [o, arr, borrado,
+             Objeto.desdeEntradas([['valor', 6], ['nombre', 7]]),
+             Objeto.desdeEntradas(nuevo Mapa([['hecho', 8]]))];
+ })()];
+`);
+  assertEquals([true, false, true, true, false, true, 'f', true, true, false,
+                'f', 0, true],
+               lecturas);
+  const [o, arr, borrado, deEntradas, deMapa] = escrituras;
+  assertEquals(['value', 'then', 'done'], Object.keys(o));
+  assertEquals(3, o.done);
+  assertEquals([1], arr);
+  assertEquals(['otro'], Object.keys(borrado));
+  assertEquals({value: 6, nombre: 7}, deEntradas);
+  assertEquals({done: 8}, deMapa);
+  // js-eng code passes keys as they are.
+  assertEquals(undefined, Reflect.get(function g() {}, 'nombre'));
+  assertFalse(Object.hasOwn([], 'longitud'));
+  assertEquals({nombre: 1}, Object.fromEntries([['nombre', 1]]));
+}
+
+// The names of builtin functions show in the caller's spelling; the names of
+// user functions are as written.
+{
+  assertEquals(['desde', 'Arreglo', 'repite', 'g', 'length'],
+               evalWithDialect('js-spa', `
+[Arreglo.desde.nombre, Arreglo.nombre, Cadena.prototipo.repite.nombre,
+ (función g() {}).nombre, (función length() {}).nombre]
+`));
+  assertEquals('from', Array.from.name);
+  assertEquals('Array', Array.name);
+}
+
+// Builtin boundaries in every tier.
+{
+  const usa = evalWithDialect('js-spa', `
+(o, k) => [Refleja.lee(o, k), Refleja.tiene(o, k), o.tienePropiedadPropia(k),
+           Objeto.claves(o), Refleja.clavesPropias(o), Arreglo.desde.nombre]
+`);
+  const check = () => {
+    assertEquals([5, true, true, ['valor'], ['valor'], 'desde'],
+                 usa({value: 5}, 'valor'));
+    assertEquals([1, true, true, ['0'], ['0', 'longitud'], 'desde'],
+                 usa([7], 'longitud'));
+  };
+  %PrepareFunctionForOptimization(usa);
+  check();
+  %CompileBaseline(usa);
+  check();
+  %OptimizeMaglevOnNextCall(usa);
+  check();
+  %OptimizeFunctionOnNextCall(usa);
+  check();
+}
