@@ -292,6 +292,33 @@ V8_EXPORT_PRIVATE Handle<Object> SourceDialectResolveKey(
 V8_EXPORT_PRIVATE Object SourceDialectLookupKeyCache(
     Isolate* isolate, Map map, String key, SourceDialect source_dialect);
 
+// Returns the property key that |key|, written as the key of a class member
+// in |source_dialect| code, stands for. It is resolved like a property key
+// (see SourceDialectResolveKey) on the class's prototype, or for static
+// members on the class constructor, before they exist: from the parent that
+// the class definition gives them, |super_class| (the hole without an extends
+// clause). Where that parent is not known without running user code, the key
+// is as written.
+V8_EXPORT_PRIVATE Handle<Object> SourceDialectResolveClassKey(
+    Isolate* isolate, Handle<Object> super_class, Handle<Object> key,
+    SourceDialect source_dialect, bool is_static);
+
+// Returns the property key that |key|, written at a super property access in
+// |source_dialect| code, stands for: SourceDialectResolveKey on the object
+// where the lookup starts, the prototype of |home_object|.
+V8_EXPORT_PRIVATE Handle<Object> SourceDialectResolveSuperKey(
+    Isolate* isolate, Handle<JSReceiver> home_object, Handle<Object> key,
+    SourceDialect source_dialect);
+
+// Returns the string that shows property key |key| of |receiver| to
+// |source_dialect| code, such as a key that for-in enumerates: a custom key
+// shows as its name, and a canonical name that the dialect spells
+// differently as the spelling where the spelling stands for it on
+// |receiver|. Other keys, and keys that are not strings, show as they are.
+V8_EXPORT_PRIVATE Handle<Object> SourceDialectKeyName(
+    Isolate* isolate, Handle<Object> receiver, Handle<Object> key,
+    SourceDialect source_dialect);
+
 // Returns the internalized custom key of core identifier |index|.
 V8_EXPORT_PRIVATE Handle<String> SourceDialectCustomKey(
     Isolate* isolate, CoreIdentifierIndex index);

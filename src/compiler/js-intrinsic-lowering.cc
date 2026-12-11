@@ -46,6 +46,8 @@ Reduction JSIntrinsicLowering::Reduce(Node* node) {
       return ReduceCopyDataProperties(node);
     case Runtime::kInlineSourceDialectKey:
       return ReduceSourceDialectKey(node);
+    case Runtime::kInlineSourceDialectKeyName:
+      return ReduceSourceDialectKeyName(node);
     case Runtime::kInlineCopyDataPropertiesWithExcludedPropertiesOnStack:
       return ReduceCopyDataPropertiesWithExcludedPropertiesOnStack(node);
     case Runtime::kInlineCreateIterResultObject:
@@ -96,6 +98,12 @@ Reduction JSIntrinsicLowering::ReduceCopyDataProperties(Node* node) {
 Reduction JSIntrinsicLowering::ReduceSourceDialectKey(Node* node) {
   return Change(
       node, Builtins::CallableFor(isolate(), Builtin::kSourceDialectKey), 0);
+}
+
+Reduction JSIntrinsicLowering::ReduceSourceDialectKeyName(Node* node) {
+  return Change(
+      node, Builtins::CallableFor(isolate(), Builtin::kSourceDialectKeyName),
+      0);
 }
 
 Reduction

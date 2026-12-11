@@ -298,6 +298,74 @@ void AddToKeyCache(Isolate* isolate, Handle<Map> map, Handle<String> key,
   cache->set(KeyCacheIndex(*map, *key, source_dialect), *entry, kReleaseStore);
 }
 
+// What resolving a written key needs to know about it, independent of the
+// receiver.
+struct WrittenKey {
+  // The key the word stands for where it is a core name: the canonical name,
+  // or the custom key of a canonical name that the dialect spells
+  // differently.
+  Handle<String> core_key;
+  // The core identifier's canonical name.
+  Handle<String> canonical;
+  uint8_t categories;
+};
+
+// Returns false if |written| is not a vocabulary word of |source_dialect|.
+bool LookupWrittenKey(Isolate* isolate, Handle<String> written,
+                      SourceDialect source_dialect, WrittenKey* result) {
+  Object value;
+  if (!Lookup(isolate, source_dialect, TableKind::kToKey, written, &value)) {
+    return false;
+  }
+  result->core_key = handle(String::cast(value), isolate);
+  result->canonical =
+      IsCustomKey(*result->core_key) ? written : result->core_key;
+  CoreIdentifierIndex index = CanonicalNameIndex(isolate, result->canonical);
+  DCHECK_NE(index, kNoCoreIdentifier);
+  result->categories = CoreIdentifierCategories(index);
+  return true;
+}
+
+// Resolves |key|, a vocabulary word as written, on the prototype chain from
+// |start|: returns its core key if an object on the chain has an
+// engine-defined property of its canonical name, and |written| otherwise.
+// Sets |*by_map| to false if the result depends on |receiver|'s identity,
+// beyond its map and prototype chain.
+Handle<String> ResolveOnChain(Isolate* isolate, Handle<JSReceiver> start,
+                              Handle<Object> receiver, Handle<String> written,
+                              const WrittenKey& key, bool* by_map) {
+  for (PrototypeIterator iter(isolate, start, kStartAtReceiver);
+       !iter.IsAtEnd(); iter.Advance()) {
+    Handle<JSReceiver> holder = PrototypeIterator::GetCurrent<JSReceiver>(iter);
+    // Proxies have no engine-defined properties; the global proxy's are on
+    // the global object, which comes next.
+    if (holder->IsJSProxy()) break;
+    if (holder->IsJSGlobalProxy()) continue;
+    LookupIterator it(isolate, holder, key.canonical, holder,
+                      LookupIterator::OWN_SKIP_INTERCEPTOR);
+    if (it.state() != LookupIterator::DATA &&
+        it.state() != LookupIterator::ACCESSOR) {
+      continue;
+    }
+    if (IsEngineDefinedByKind(isolate, holder, key.canonical, key.categories,
+                              &it)) {
+      return key.core_key;
+    }
+    // Whether the holder is a builtin object depends on its identity. The
+    // receiver's map does not determine that, but its prototypes are fixed
+    // while the chain's validity cell is valid.
+    if (holder.is_identical_to(receiver)) *by_map = false;
+    // The global object also holds user globals, so only builtin global
+    // names count there.
+    if (IsBuiltinObject(isolate, holder) &&
+        (!holder->IsJSGlobalObject() ||
+         (key.categories & kCoreIdentifierGlobal))) {
+      return key.core_key;
+    }
+  }
+  return written;
+}
+
 // Resolves |written| on |receiver|; see SourceDialectResolveKey. Sets
 // |*by_map| to whether the result is the same for every receiver with
 // |receiver|'s map and prototype chain.
@@ -305,17 +373,11 @@ Handle<String> ResolveWrittenKey(Isolate* isolate, Handle<Object> receiver,
                                  Handle<String> written,
                                  SourceDialect source_dialect, bool* by_map) {
   *by_map = true;
-  Object value;
-  if (!Lookup(isolate, source_dialect, TableKind::kToKey, written, &value)) {
+  WrittenKey key;
+  if (!LookupWrittenKey(isolate, written, source_dialect, &key)) {
     return written;
   }
-  Handle<String> core_key(String::cast(value), isolate);
-  // A canonical name that the dialect spells differently has a custom key.
-  Handle<String> canonical = IsCustomKey(*core_key) ? written : core_key;
-  CoreIdentifierIndex index = CanonicalNameIndex(isolate, canonical);
-  DCHECK_NE(index, kNoCoreIdentifier);
-  uint8_t categories = CoreIdentifierCategories(index);
-  if (categories & kCoreIdentifierProtocol) return core_key;
+  if (key.categories & kCoreIdentifierProtocol) return key.core_key;
 
   if (receiver->IsNullOrUndefined(isolate)) {
     *by_map = false;
@@ -326,8 +388,8 @@ Handle<String> ResolveWrittenKey(Isolate* isolate, Handle<Object> receiver,
     start = Handle<JSReceiver>::cast(receiver);
   } else {
     if (receiver->IsString() &&
-        canonical->Equals(*isolate->factory()->length_string())) {
-      return core_key;
+        key.canonical->Equals(*isolate->factory()->length_string())) {
+      return key.core_key;
     }
     // A primitive's properties are on the prototype of its wrapper, which
     // its map does not determine.
@@ -339,34 +401,27 @@ Handle<String> ResolveWrittenKey(Isolate* isolate, Handle<Object> receiver,
                   isolate);
     start = handle(JSReceiver::cast(root_map.prototype()), isolate);
   }
-  for (PrototypeIterator iter(isolate, start, kStartAtReceiver);
-       !iter.IsAtEnd(); iter.Advance()) {
-    Handle<JSReceiver> holder = PrototypeIterator::GetCurrent<JSReceiver>(iter);
-    // Proxies have no engine-defined properties; the global proxy's are on
-    // the global object, which comes next.
-    if (holder->IsJSProxy()) break;
-    if (holder->IsJSGlobalProxy()) continue;
-    LookupIterator it(isolate, holder, canonical, holder,
-                      LookupIterator::OWN_SKIP_INTERCEPTOR);
-    if (it.state() != LookupIterator::DATA &&
-        it.state() != LookupIterator::ACCESSOR) {
-      continue;
-    }
-    if (IsEngineDefinedByKind(isolate, holder, canonical, categories, &it)) {
-      return core_key;
-    }
-    // Whether the holder is a builtin object depends on its identity. The
-    // receiver's map does not determine that, but its prototypes are fixed
-    // while the chain's validity cell is valid.
-    if (holder.is_identical_to(receiver)) *by_map = false;
-    // The global object also holds user globals, so only builtin global
-    // names count there.
-    if (IsBuiltinObject(isolate, holder) &&
-        (!holder->IsJSGlobalObject() || (categories & kCoreIdentifierGlobal))) {
-      return core_key;
-    }
+  return ResolveOnChain(isolate, start, receiver, written, key, by_map);
+}
+
+// Gets |constructor|.prototype as class definitions do, if that runs no user
+// code: from a data property or a native accessor. Returns false otherwise.
+bool GetPrototypeWithoutUserCode(Isolate* isolate,
+                                 Handle<JSReceiver> constructor,
+                                 Handle<Object>* prototype) {
+  LookupIterator it(isolate, constructor,
+                    isolate->factory()->prototype_string(), constructor,
+                    LookupIterator::PROTOTYPE_CHAIN_SKIP_INTERCEPTOR);
+  switch (it.state()) {
+    case LookupIterator::DATA:
+      *prototype = it.GetDataValue();
+      return true;
+    case LookupIterator::ACCESSOR:
+      if (!it.GetAccessors()->IsAccessorInfo()) return false;
+      return Object::GetProperty(&it).ToHandle(prototype);
+    default:
+      return false;
   }
-  return written;
 }
 
 }  // namespace
@@ -462,6 +517,85 @@ Object SourceDialectLookupKeyCache(Isolate* isolate, Map map, String key,
     return Object();
   }
   return entry.get(kSourceDialectKeyCacheResultOffset);
+}
+
+Handle<Object> SourceDialectResolveClassKey(Isolate* isolate,
+                                           Handle<Object> super_class,
+                                           Handle<Object> key,
+                                           SourceDialect source_dialect,
+                                           bool is_static) {
+  if (source_dialect == SourceDialect::kJsEng || !key->IsString()) return key;
+  Handle<String> written =
+      isolate->factory()->InternalizeString(Handle<String>::cast(key));
+  WrittenKey written_key;
+  if (!LookupWrittenKey(isolate, written, source_dialect, &written_key)) {
+    return written;
+  }
+  if (written_key.categories & kCoreIdentifierProtocol) {
+    return written_key.core_key;
+  }
+  // The class constructor's own properties are those of functions.
+  if (is_static && (written_key.categories & kCoreIdentifierFunction)) {
+    return written_key.core_key;
+  }
+  // The parent of the constructor or of the prototype, as class definitions
+  // choose it. Where that is not known without running user code, or the
+  // definition will throw, the key is as written.
+  Handle<NativeContext> native_context = isolate->native_context();
+  Handle<Object> parent;
+  if (super_class->IsTheHole(isolate)) {
+    parent = is_static ? handle(native_context->function_prototype(), isolate)
+                       : handle(native_context->initial_object_prototype(),
+                                isolate);
+  } else if (super_class->IsNull(isolate)) {
+    if (!is_static) return written;
+    parent = handle(native_context->function_prototype(), isolate);
+  } else if (!super_class->IsConstructor()) {
+    return written;
+  } else if (is_static) {
+    parent = super_class;
+  } else if (!GetPrototypeWithoutUserCode(
+                 isolate, Handle<JSReceiver>::cast(super_class), &parent)) {
+    return written;
+  }
+  if (!parent->IsJSReceiver()) return written;
+  bool by_map;
+  return ResolveOnChain(isolate, Handle<JSReceiver>::cast(parent), parent,
+                        written, written_key, &by_map);
+}
+
+Handle<Object> SourceDialectResolveSuperKey(Isolate* isolate,
+                                           Handle<JSReceiver> home_object,
+                                           Handle<Object> key,
+                                           SourceDialect source_dialect) {
+  // Super property lookups start at the home object's prototype. Home
+  // objects are ordinary objects, so getting it runs no user code.
+  PrototypeIterator iter(isolate, home_object, kStartAtPrototype);
+  Handle<Object> lookup_start = PrototypeIterator::GetCurrent(iter);
+  return SourceDialectResolveKey(isolate, lookup_start, key, source_dialect);
+}
+
+Handle<Object> SourceDialectKeyName(Isolate* isolate, Handle<Object> receiver,
+                                    Handle<Object> key,
+                                    SourceDialect source_dialect) {
+  if (source_dialect == SourceDialect::kJsEng || !key->IsString()) return key;
+  Handle<String> string =
+      isolate->factory()->InternalizeString(Handle<String>::cast(key));
+  Object value;
+  // Collisions are not detected yet; such keys show as they are.
+  if (!Lookup(isolate, source_dialect, TableKind::kToString, string, &value) ||
+      value.IsSmi()) {
+    return string;
+  }
+  Handle<String> name(String::cast(value), isolate);
+  // A custom key shows as its name.
+  if (IsCustomKey(*string)) return name;
+  // A canonical name that the dialect spells differently shows as its
+  // spelling where the spelling stands for it on |receiver|.
+  bool by_map;
+  Handle<String> resolved =
+      ResolveWrittenKey(isolate, receiver, name, source_dialect, &by_map);
+  return resolved.is_identical_to(string) ? name : string;
 }
 
 Handle<String> SourceDialectToKey(Isolate* isolate,

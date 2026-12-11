@@ -2346,6 +2346,7 @@ void BytecodeGenerator::VisitForInStatement(ForInStatement* stmt) {
     builder()->ForInNext(receiver, index, triple.Truncate(2),
                          feedback_index(slot));
     loop_builder.ContinueIfUndefined();
+    BuildDialectKeyName(receiver);
 
     // Assign accumulator value to the 'each' target.
     {
@@ -2660,6 +2661,7 @@ void BytecodeGenerator::BuildClassLiteral(ClassLiteral* expr, Register name) {
 
         builder()->SetExpressionAsStatementPosition(property->key());
         BuildLoadPropertyKey(property, key);
+        BuildDialectClassKey(super_class, key, property);
         if (property->is_static()) {
           // The static prototype property is read only. We handle the non
           // computed property name case in the parser. Since this is the only
@@ -3924,6 +3926,55 @@ void BytecodeGenerator::BuildDialectKey(Register object, const Expression* key,
   }
 }
 
+void BytecodeGenerator::BuildDialectSuperKey(Register home_object,
+                                             Register key,
+                                             const Expression* key_expr) {
+  if (!NeedsDialectKey(key_expr)) return;
+  RegisterAllocationScope register_scope(this);
+  RegisterList args = register_allocator()->NewRegisterList(3);
+  builder()
+      ->MoveRegister(home_object, args[0])
+      .MoveRegister(key, args[1])
+      .LoadLiteral(
+          Smi::FromInt(static_cast<int>(info()->flags().source_dialect())))
+      .StoreAccumulatorInRegister(args[2])
+      .CallRuntime(Runtime::kSourceDialectSuperKey, args)
+      .StoreAccumulatorInRegister(key);
+}
+
+void BytecodeGenerator::BuildDialectClassKey(
+    Register super_class, Register key,
+    const ClassLiteral::Property* property) {
+  if (!property->key()->IsDialectName()) return;
+  RegisterAllocationScope register_scope(this);
+  RegisterList args = register_allocator()->NewRegisterList(4);
+  builder()
+      ->MoveRegister(super_class, args[0])
+      .MoveRegister(key, args[1])
+      .LoadLiteral(
+          Smi::FromInt(static_cast<int>(info()->flags().source_dialect())))
+      .StoreAccumulatorInRegister(args[2])
+      .LoadLiteral(Smi::FromInt(property->is_static() ? 1 : 0))
+      .StoreAccumulatorInRegister(args[3])
+      .CallRuntime(Runtime::kSourceDialectClassKey, args)
+      .StoreAccumulatorInRegister(key);
+}
+
+void BytecodeGenerator::BuildDialectKeyName(Register object) {
+  if (V8_LIKELY(info()->flags().source_dialect() == SourceDialect::kJsEng)) {
+    return;
+  }
+  RegisterAllocationScope register_scope(this);
+  RegisterList args = register_allocator()->NewRegisterList(3);
+  builder()
+      ->StoreAccumulatorInRegister(args[1])
+      .MoveRegister(object, args[0])
+      .LoadLiteral(
+          Smi::FromInt(static_cast<int>(info()->flags().source_dialect())))
+      .StoreAccumulatorInRegister(args[2])
+      .CallRuntime(Runtime::kInlineSourceDialectKeyName, args);
+}
+
 void BytecodeGenerator::BuildLoadNamedProperty(const Expression* object_expr,
                                                Register object,
                                                const AstRawString* name) {
@@ -4095,6 +4146,8 @@ BytecodeGenerator::AssignmentLhsData BytecodeGenerator::PrepareAssignmentLhs(
           HoleCheckMode::kElided);
       builder()->StoreAccumulatorInRegister(super_property_args[1]);
       VisitForRegisterValue(property->key(), super_property_args[2]);
+      BuildDialectSuperKey(super_property_args[1], super_property_args[2],
+                           property->key());
       return AssignmentLhsData::KeyedSuperProperty(super_property_args);
     }
   }
@@ -5500,6 +5553,7 @@ void BytecodeGenerator::VisitKeyedSuperPropertyLoad(Property* property,
       HoleCheckMode::kElided);
   builder()->StoreAccumulatorInRegister(args[1]);
   VisitForRegisterValue(property->key(), args[2]);
+  BuildDialectSuperKey(args[1], args[2], property->key());
 
   builder()->SetExpressionPosition(property);
   builder()->CallRuntime(Runtime::kLoadKeyedFromSuper, args);
@@ -6213,6 +6267,8 @@ void BytecodeGenerator::VisitCountOperation(CountOperation* expr) {
           HoleCheckMode::kElided);
       builder()->StoreAccumulatorInRegister(load_super_args[1]);
       VisitForRegisterValue(property->key(), load_super_args[2]);
+      BuildDialectSuperKey(load_super_args[1], load_super_args[2],
+                           property->key());
       builder()->CallRuntime(Runtime::kLoadKeyedFromSuper, load_super_args);
       break;
     }

@@ -281,6 +281,45 @@ RUNTIME_FUNCTION(Runtime_SourceDialectKey) {
   return *SourceDialectResolveKey(isolate, receiver, key, source_dialect);
 }
 
+// Returns the property key that |key|, written as the key of a class member
+// of source dialect code, stands for; see SourceDialectResolveClassKey.
+RUNTIME_FUNCTION(Runtime_SourceDialectClassKey) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(4, args.length());
+  Handle<Object> super_class = args.at(0);
+  Handle<Object> key = args.at(1);
+  SourceDialect source_dialect =
+      static_cast<SourceDialect>(args.smi_value_at(2));
+  bool is_static = args.smi_value_at(3) != 0;
+  return *SourceDialectResolveClassKey(isolate, super_class, key,
+                                       source_dialect, is_static);
+}
+
+// Returns the property key that |key|, written at a super property access of
+// source dialect code, stands for; see SourceDialectResolveSuperKey.
+RUNTIME_FUNCTION(Runtime_SourceDialectSuperKey) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(3, args.length());
+  Handle<JSReceiver> home_object = args.at<JSReceiver>(0);
+  Handle<Object> key = args.at(1);
+  SourceDialect source_dialect =
+      static_cast<SourceDialect>(args.smi_value_at(2));
+  return *SourceDialectResolveSuperKey(isolate, home_object, key,
+                                       source_dialect);
+}
+
+// Returns the string that shows property key |key| of |receiver| to source
+// dialect code; see SourceDialectKeyName.
+RUNTIME_FUNCTION(Runtime_SourceDialectKeyName) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(3, args.length());
+  Handle<Object> receiver = args.at(0);
+  Handle<Object> key = args.at(1);
+  SourceDialect source_dialect =
+      static_cast<SourceDialect>(args.smi_value_at(2));
+  return *SourceDialectKeyName(isolate, receiver, key, source_dialect);
+}
+
 // ES #sec-object.keys
 RUNTIME_FUNCTION(Runtime_ObjectKeys) {
   HandleScope scope(isolate);

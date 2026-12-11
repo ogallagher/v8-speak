@@ -1180,6 +1180,14 @@ class PreParser : public ParserBase<PreParser> {
     return key;
   }
 
+  // See Parser::IsDialectNameKey. Names without a string are not dialect
+  // names; the parser gives every property name a string.
+  V8_INLINE bool IsDialectNameKey(const PreParserIdentifier& name,
+                                  const PreParserIdentifier& key_name) const {
+    return name.string_ != nullptr && key_name.string_ == name.string_ &&
+           IsDialectName(name.string_);
+  }
+
   // Dialect names matter only to the generated code.
   V8_INLINE void MarkDialectName(const PreParserExpression& key,
                                  const PreParserIdentifier& name,

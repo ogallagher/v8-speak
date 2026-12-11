@@ -576,12 +576,19 @@ class V8_EXPORT_PRIVATE Parser : public NON_EXPORTED_BASE(ParserBase<Parser>) {
     return DialectPropertyKey(identifier, categories);
   }
 
+  // Whether the property key |key_name|, made from the property name |name|
+  // as written, is a dialect name: no static rule converted it (|key_name| is
+  // |name|) and it is a vocabulary word.
+  V8_INLINE bool IsDialectNameKey(const AstRawString* name,
+                                  const AstRawString* key_name) const {
+    return key_name == name && IsDialectName(name);
+  }
+
   // Marks |key|, made from the property name |name| as written, as a dialect
-  // name, if no static rule converted it (|key_name| is |name|) and it is a
-  // vocabulary word.
+  // name if IsDialectNameKey.
   V8_INLINE void MarkDialectName(Expression* key, const AstRawString* name,
                                  const AstRawString* key_name) {
-    if (key_name == name && IsDialectName(name)) {
+    if (IsDialectNameKey(name, key_name)) {
       key->AsLiteral()->set_is_dialect_name();
     }
   }

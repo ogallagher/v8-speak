@@ -2528,9 +2528,14 @@ typename ParserBase<Impl>::ExpressionT ParserBase<Impl>::ParseProperty(
       impl()->ViewPropertyName(prop_info->name, prop_info->key_categories());
   ExpressionT key = factory()->NewStringLiteral(key_name, pos);
   // Object literals store dialect names as written; destructuring patterns
-  // resolve them on the value.
+  // resolve them on the value. Class members resolve them when the class is
+  // defined, from its parent (Runtime_SourceDialectClassKey), so they are
+  // computed keys.
   if (prop_info->position == PropertyPosition::kObjectLiteral) {
     impl()->MarkDialectName(key, prop_info->name, key_name);
+  } else if (impl()->IsDialectNameKey(prop_info->name, key_name)) {
+    impl()->MarkDialectName(key, prop_info->name, key_name);
+    prop_info->is_computed_name = true;
   }
   return key;
 }
@@ -2652,7 +2657,9 @@ ParserBase<Impl>::ParseClassPropertyDefinition(ClassInfo* class_info,
         // Runtime_DefineAccessorPropertyUnchecked and since we can determine
         // this statically we can skip the extra runtime check.
         name_expression = factory()->NewStringLiteral(
-            prop_info->name, name_expression->position());
+            impl()->ViewPropertyName(prop_info->name,
+                                     prop_info->key_categories()),
+            name_expression->position());
       }
 
       FunctionKind kind;
@@ -2912,8 +2919,9 @@ ParserBase<Impl>::ParseObjectPropertyDefinition(ParsePropertyInfo* prop_info,
         // Make sure the name expression is a string since we need a Name for
         // Runtime_DefineAccessorPropertyUnchecked and since we can determine
         // this statically we can skip the extra runtime check.
-        name_expression =
-            factory()->NewStringLiteral(name, name_expression->position());
+        name_expression = factory()->NewStringLiteral(
+            impl()->ViewPropertyName(name, prop_info->key_categories()),
+            name_expression->position());
       }
 
       std::unique_ptr<BlockState> block_state;

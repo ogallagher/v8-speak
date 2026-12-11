@@ -267,6 +267,20 @@ class BytecodeGenerator final : public AstVisitor<BytecodeGenerator> {
   // optimizing compilers read its receiver maps to fold the result.
   void BuildDialectKey(Register object, const Expression* key,
                        FeedbackSlot slot = FeedbackSlot());
+  // Replaces the key in |key|, which |key_expr| evaluated, with the key it
+  // stands for at a super property access whose home object is in
+  // |home_object| (Runtime_SourceDialectSuperKey), if NeedsDialectKey.
+  void BuildDialectSuperKey(Register home_object, Register key,
+                            const Expression* key_expr);
+  // Replaces the key in |key| of class member |property| with the key it
+  // stands for, given the class's |super_class| (the hole without an extends
+  // clause; Runtime_SourceDialectClassKey), if it is a dialect name.
+  void BuildDialectClassKey(Register super_class, Register key,
+                            const ClassLiteral::Property* property);
+  // Replaces the property key in the accumulator, a key of |object|, with the
+  // string that shows it to the source dialect (Runtime_SourceDialectKeyName),
+  // if the dialect is not js-eng.
+  void BuildDialectKeyName(Register object);
 
   void BuildLoadNamedProperty(const Expression* object_expr, Register object,
                               const AstRawString* name);

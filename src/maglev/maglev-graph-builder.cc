@@ -4933,6 +4933,14 @@ void MaglevGraphBuilder::VisitIntrinsicSourceDialectKey(
        GetTaggedValue(args[3])}));
 }
 
+void MaglevGraphBuilder::VisitIntrinsicSourceDialectKeyName(
+    interpreter::RegisterList args) {
+  DCHECK_EQ(args.register_count(), 3);
+  SetAccumulator(BuildCallBuiltin<Builtin::kSourceDialectKeyName>(
+      {GetTaggedValue(args[0]), GetTaggedValue(args[1]),
+       GetTaggedValue(args[2])}));
+}
+
 void MaglevGraphBuilder::
     VisitIntrinsicCopyDataPropertiesWithExcludedPropertiesOnStack(
         interpreter::RegisterList args) {

@@ -140,6 +140,13 @@ TNode<Object> IntrinsicsGenerator::SourceDialectKey(
                                 arg_count);
 }
 
+TNode<Object> IntrinsicsGenerator::SourceDialectKeyName(
+    const InterpreterAssembler::RegListNodePair& args, TNode<Context> context,
+    int arg_count) {
+  return IntrinsicAsBuiltinCall(args, context, Builtin::kSourceDialectKeyName,
+                                arg_count);
+}
+
 TNode<Object> IntrinsicsGenerator::CopyDataProperties(
     const InterpreterAssembler::RegListNodePair& args, TNode<Context> context,
     int arg_count) {

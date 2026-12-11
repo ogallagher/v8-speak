@@ -438,12 +438,14 @@ for (const tier of ['maglev', 'turbofan']) {
   assertEquals(0, lee(o));
 
   const push = Array.prototype.push;
+  const pushDescriptor =
+      Object.getOwnPropertyDescriptor(Array.prototype, 'push');
   for (let i = 0; i < 3; i++) assertSame(push, pega([]));
   delete Array.prototype.push;
   try {
     assertEquals(undefined, pega([]));
   } finally {
-    Array.prototype.push = push;
+    Object.defineProperty(Array.prototype, 'push', pushDescriptor);
   }
   assertSame(push, pega([]));
 }
@@ -459,6 +461,99 @@ for (const tier of ['maglev', 'turbofan']) {
 }
 assertDialectSyntaxError('js-spa', `clase C { estático prototipo() {} }`);
 assertDialectSyntaxError('js-spa', `clase C { estático prototipo = 1; }`);
+
+// Other class member names are resolved when the class is defined, from its
+// parent: on the parent's prototype for instance members, and on the parent
+// constructor for static members.
+{
+  const [MiArreglo, MiError, Simple, Nula] = evalWithDialect('js-spa', `
+[clase extiende Arreglo {
+  pega(x) { devuelve super.pega(x * 10); }
+  une() { devuelve 'unido'; }
+  estático desde() { devuelve 'propio'; }
+  estático de = 'estático';
+},
+clase extiende Error {
+  lee mensaje() { devuelve 'leído'; }
+  pega = 'campo';
+},
+clase { pega() {} estático desde() {} },
+clase extiende nulo { pega() {} }]
+`);
+  // Array.prototype.push and join, Array.from and Array.of.
+  assertEquals(['constructor', 'join', 'push'],
+               Object.getOwnPropertyNames(MiArreglo.prototype).sort());
+  const a = new MiArreglo();
+  assertEquals(1, a.push(1));
+  assertEquals(10, a[0]);
+  assertEquals('unido', a.join());
+  assertEquals('propio', MiArreglo.from());
+  assertEquals('estático', MiArreglo.of);
+  // Functions are named as written.
+  assertEquals('pega', MiArreglo.prototype.push.name);
+  assertEquals('desde', MiArreglo.from.name);
+  // Error.prototype.message; "pega" is not engine-defined on errors.
+  const e = new MiError();
+  assertEquals('leído', e.message);
+  assertEquals('campo', e.pega);
+  assertEquals(undefined, e.push);
+  assertEquals('get mensaje',
+               Object.getOwnPropertyDescriptor(MiError.prototype, 'message')
+                   .get.name);
+  // Without a builtin parent, as written.
+  assertEquals(['constructor', 'pega'],
+               Object.getOwnPropertyNames(Simple.prototype).sort());
+  assertTrue(Simple.hasOwnProperty('desde'));
+  assertEquals(['constructor', 'pega'],
+               Object.getOwnPropertyNames(Nula.prototype).sort());
+}
+
+// Super property names are resolved on the object where the lookup starts.
+{
+  const o = evalWithDialect('js-spa', `
+({
+  __proto__: [],
+  une() { devuelve super.une; },
+  porClave(k) { devuelve super[k]; },
+  pega() { devuelve super.pega; },
+})
+`);
+  assertSame(Array.prototype.join, o.une());
+  assertSame(Array.prototype.join, o.porClave('une'));
+  assertSame(Array.prototype.push, o.pega());
+  assertEquals(undefined, o.porClave('join'));
+}
+
+// for-in shows each key as the dialect sees it on the object.
+{
+  const claves = evalWithDialect('js-spa', `
+(o) => { const ks = []; por (const k en o) ks.pega(k); devuelve ks; }
+`);
+  // Match results: index, input, groups.
+  assertEquals(['0', '1', 'índice', 'entrada', 'grupos'],
+               claves(/a(b)/.exec('ab')));
+  // Plain data, written in either dialect.
+  assertEquals(['longitud', 'length'], claves({longitud: 1, length: 2}));
+  // Protocol names, and custom keys by their names.
+  const f = function() {};
+  f['﷐name'] = 'n';
+  assertEquals(['luego', 'name'], claves({then: 1, __proto__: f}));
+  assertEquals(['name'], claves(f));
+
+  // In every tier.
+  const check = () => {
+    assertEquals(['0', 'índice', 'entrada', 'grupos'], claves(/a/.exec('a')));
+    assertEquals(['0', '1'], claves([5, 6]));
+  };
+  %PrepareFunctionForOptimization(claves);
+  check();
+  %CompileBaseline(claves);
+  check();
+  %OptimizeMaglevOnNextCall(claves);
+  check();
+  %OptimizeFunctionOnNextCall(claves);
+  check();
+}
 
 // Lazily compiled inner functions resolve names the same way as their outer
 // functions.

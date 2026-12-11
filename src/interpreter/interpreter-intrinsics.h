@@ -33,7 +33,8 @@ namespace interpreter {
     copy_data_properties_with_excluded_properties_on_stack, -1)        \
   V(CreateIterResultObject, create_iter_result_object, 2)              \
   V(CreateAsyncFromSyncIterator, create_async_from_sync_iterator, 1)    \
-  V(SourceDialectKey, source_dialect_key, 4)
+  V(SourceDialectKey, source_dialect_key, 4)                           \
+  V(SourceDialectKeyName, source_dialect_key_name, 3)
 
 class IntrinsicsHelper {
  public:

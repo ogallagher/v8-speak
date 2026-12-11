@@ -1323,6 +1323,11 @@ void BaselineCompiler::VisitIntrinsicSourceDialectKey(
   CallBuiltin<Builtin::kSourceDialectKey>(args);
 }
 
+void BaselineCompiler::VisitIntrinsicSourceDialectKeyName(
+    interpreter::RegisterList args) {
+  CallBuiltin<Builtin::kSourceDialectKeyName>(args);
+}
+
 void BaselineCompiler::
     VisitIntrinsicCopyDataPropertiesWithExcludedPropertiesOnStack(
         interpreter::RegisterList args) {

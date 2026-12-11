@@ -1150,6 +1150,31 @@ TF_BUILTIN(SourceDialectKey, CodeStubAssembler) {
                   source_dialect, slot);
 }
 
+// Returns the string that shows property key |key| of |receiver| to source
+// dialect code. Keys that are not strings, and array indices, show as they
+// are; others go to the runtime (see SourceDialectKeyName).
+TF_BUILTIN(SourceDialectKeyName, CodeStubAssembler) {
+  auto context = Parameter<Context>(Descriptor::kContext);
+  auto receiver = Parameter<Object>(Descriptor::kReceiver);
+  auto key = Parameter<Object>(Descriptor::kKey);
+  auto source_dialect = Parameter<Smi>(Descriptor::kDialect);
+
+  Label return_key(this), runtime(this, Label::kDeferred);
+  GotoIf(TaggedIsSmi(key), &return_key);
+  GotoIfNot(IsString(CAST(key)), &return_key);
+  GotoIf(IsSetWord32(LoadNameRawHashField(CAST(key)),
+                     Name::kDoesNotContainCachedArrayIndexMask),
+         &runtime);
+  Goto(&return_key);
+
+  BIND(&return_key);
+  Return(key);
+
+  BIND(&runtime);
+  TailCallRuntime(Runtime::kSourceDialectKeyName, context, receiver, key,
+                  source_dialect);
+}
+
 // ES #sec-copydataproperties
 TF_BUILTIN(CopyDataProperties, SetOrCopyDataPropertiesAssembler) {
   auto target = Parameter<JSObject>(Descriptor::kTarget);

@@ -379,6 +379,9 @@ bool DebugEvaluate::IsSideEffectFreeIntrinsic(Runtime::FunctionId id) {
   V(ObjectHasOwnProperty)                     \
   V(ObjectKeys)                               \
   V(SourceDialectKey)                         \
+  V(SourceDialectClassKey)                    \
+  V(SourceDialectKeyName)                     \
+  V(SourceDialectSuperKey)                    \
   V(ObjectValues)                             \
   V(ObjectValuesSkipFastPath)                 \
   V(ObjectGetOwnPropertyNames)                \
@@ -416,7 +419,8 @@ bool DebugEvaluate::IsSideEffectFreeIntrinsic(Runtime::FunctionId id) {
 #define INLINE_INTRINSIC_ALLOWLIST(V) \
   V(AsyncFunctionEnter)               \
   V(AsyncFunctionResolve)             \
-  V(SourceDialectKey)
+  V(SourceDialectKey)                 \
+  V(SourceDialectKeyName)
 
 #define CASE(Name) case Runtime::k##Name:
 #define INLINE_CASE(Name) case Runtime::kInline##Name:
