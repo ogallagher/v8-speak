@@ -801,3 +801,149 @@ const datos = {longitud: 1, valor: 2};
   %OptimizeFunctionOnNextCall(usa);
   check();
 }
+
+// JSON text holds property keys as they are stored, in every dialect, so JSON
+// data round-trips and passes between dialects unchanged. Custom keys are
+// written as their names. Callbacks (revivers, replacers, toJSON) see keys in
+// their own dialect, and a replacer's list of names is resolved like o[k].
+{
+  const texto = '{"name":"Ana","value":1,"toString":2,"longitud":3}';
+  const [vuelta, lecturas, escritos, revividos, reemplazados] =
+      evalWithDialect('js-spa', `
+const datos = JSON.materializa('${texto}');
+[JSON.serializa(datos),
+ [datos.name, datos.nombre, datos.valor, datos.aCadena, datos.longitud],
+ [JSON.serializa({valor: 1, nombre: 'x', longitud: 2}),
+  JSON.serializa({value: 1})],
+ JSON.materializa('{"value":1,"name":2}',
+                  (k, v) => k === '' ? v : k),
+ [JSON.serializa({valor: 1, otro: 2}, (k, v) => k === 'valor' ? 10 : v),
+  JSON.serializa({valor: 1, nombre: 2, otro: 3}, ['valor', 'nombre']),
+  JSON.serializa({valor: {aJSON(k) { devuelve k; }}}),
+  JSON.serializa(nuevo Proxy([1, 2], {}))]];
+`);
+  assertEquals(texto, vuelta);
+  assertEquals(['Ana', undefined, 1, 2, 3], lecturas);
+  assertEquals(['{"value":1,"nombre":"x","longitud":2}', '{"value":1}'],
+               escritos);
+  assertEquals({value: 'valor', name: 'name'}, revividos);
+  assertEquals(['{"value":10,"otro":2}', '{"value":1,"nombre":2}',
+                '{"value":"valor"}', '[1,2]'],
+               reemplazados);
+  // js-eng code reads and writes the same text, and its callbacks see keys
+  // as they are.
+  assertEquals({name: 'Ana', value: 1, toString: 2, longitud: 3},
+               JSON.parse(texto));
+  assertEquals('{"value":1}',
+               JSON.stringify(evalWithDialect('js-spa', `({value: 1})`)));
+  assertEquals({value: 'value'},
+               JSON.parse('{"value":1}', (k, v) => k === '' ? v : k));
+}
+
+// Builtins read the keys of objects that the caller passes for their
+// contents (options, array-like lengths, String.raw's strings, wasm
+// descriptors) in the caller's spelling only.
+{
+  const leidos = evalWithDialect('js-spa', `
+const error = nuevo Error('x', {causa: 1});
+const pila = {longitud: 0};
+Arreglo.prototipo.pega.llama(pila, 'x', 'y');
+[Arreglo.desde({longitud: 2, 0: 'a'}),
+ Arreglo.prototipo.une.llama({longitud: 2, 0: 'a', 1: 'b'}, '-'),
+ pila,
+ nuevo ArregloEnt8({longitud: 2}).longitud,
+ ((a, b) => a + b).aplica(nulo, {longitud: 2, 0: 1, 1: 2}),
+ [error.causa, error.tienePropiedadPropia('causa')],
+ Cadena.crudo({crudo: ['a', 'b']}, 1),
+ nuevo Intl.FormatoNúmero('en', {mínimoDígitosFracción: 2}).formatea(1),
+ nuevo Intl.FormatoFechaHora('en', {zonaHoraria: 'UTC', año: 'numeric'})
+     .formatea(0),
+ nuevo Intl.FormatoFechaHora('en', {zonaHoraria: 'UTC'}).formatea(0),
+ nuevo EnsambladorWeb.Global({valor: 'i32', mutable: cierto}, 5).valor,
+ nuevo EnsambladorWeb.Memoria({inicial: 1}).colchón.longitudBytes,
+ // js-eng spellings are not read.
+ Arreglo.desde({length: 2}),
+ nuevo Error('x', {cause: 1}).tienePropiedadPropia('causa')];
+`);
+  assertEquals([['a', undefined], 'a-b', {longitud: 2, 0: 'x', 1: 'y'}, 2, 3,
+                [1, true], 'a1b', '1.00', '1970', '1/1/1970', 5, 65536, [],
+                false],
+               leidos);
+  // Tagged templates pass template objects, whose raw is engine-defined.
+  assertEquals('a\\n1', evalWithDialect('js-spa', 'Cadena.crudo`a\\n${1}`'));
+  // js-eng code passes js-eng spellings.
+  assertEquals([undefined, undefined], Array.from({length: 2}));
+  assertEquals([], Array.from({longitud: 2}));
+}
+
+// Proxy traps see keys in their own dialect, and the keys an ownKeys trap
+// returns are resolved back on the target. A word resolves on a proxy as on
+// its target.
+{
+  const registro = [];
+  const manejador = evalWithDialect('js-spa', `
+(registro) => ({
+  lee(objetivo, clave, receptor) {
+    registro.pega(clave);
+    devuelve Refleja.lee(objetivo, clave, receptor);
+  },
+  pon(objetivo, clave, valor) {
+    registro.pega(clave);
+    devuelve Refleja.pon(objetivo, clave, valor);
+  },
+  tiene(objetivo, clave) {
+    registro.pega(clave);
+    devuelve clave en objetivo;
+  },
+  leeDescriptorPropiedadPropia(objetivo, clave) {
+    registro.pega(clave);
+    devuelve Refleja.leeDescriptorPropiedadPropia(objetivo, clave);
+  },
+  clavesPropias(objetivo) { devuelve Refleja.clavesPropias(objetivo); },
+})
+`)(registro);
+  const p = new Proxy([1, 2, 3], manejador);
+  assertEquals(3, p.length);
+  assertTrue('length' in p);
+  assertEquals(3, Object.getOwnPropertyDescriptor(p, 'length').value);
+  assertEquals(['0', '1', '2', 'length'], Reflect.ownKeys(p));
+  p.length = 1;
+  assertEquals(['longitud', 'longitud', 'longitud', 'longitud'], registro);
+  assertEquals(1, evalWithDialect('js-spa', `(p) => p.longitud`)(p));
+  assertEquals('longitud', registro.at(-1));
+
+  const log = [];
+  const q = new Proxy([1, 2, 3], {
+    get(target, key, receiver) {
+      log.push(key);
+      return Reflect.get(target, key, receiver);
+    }
+  });
+  // js-spa length is a custom key where length is a core name, and js-eng
+  // code sees custom keys as they are.
+  assertEquals([3, undefined],
+               evalWithDialect('js-spa', `(q) => [q.longitud, q.length]`)(q));
+  assertEquals(['length', '\uFDD0length'], log);
+}
+
+// Option keys, callbacks and Proxy traps in every tier.
+{
+  const usa = evalWithDialect('js-spa', `
+(o, p) => [Arreglo.desde(o), ((a, b) => a + b).aplica(nulo, o),
+           JSON.serializa({valor: 1}, (k, v) => k === 'valor' ? 2 : v),
+           p.longitud]
+`);
+  const p = new Proxy([1], {});
+  const check = () => {
+    assertEquals([[1, 2], 3, '{"value":2}', 1],
+                 usa({longitud: 2, 0: 1, 1: 2}, p));
+  };
+  %PrepareFunctionForOptimization(usa);
+  check();
+  %CompileBaseline(usa);
+  check();
+  %OptimizeMaglevOnNextCall(usa);
+  check();
+  %OptimizeFunctionOnNextCall(usa);
+  check();
+}

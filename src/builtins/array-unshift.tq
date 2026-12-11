@@ -70,7 +70,7 @@ transitioning macro GenericArrayUnshift(
 
   // 5. Perform ? Set(O, "length", len + argCount, true).
   const newLength: Number = length + argCount;
-  SetProperty(object, kLengthString, newLength);
+  SetProperty(object, ArrayLikeLengthKey(object), newLength);
 
   // 6. Return length + argCount.
   return newLength;

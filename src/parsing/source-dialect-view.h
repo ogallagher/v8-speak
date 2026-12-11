@@ -368,6 +368,40 @@ V8_EXPORT_PRIVATE Handle<FixedArray> SourceDialectKeyNames(
 V8_EXPORT_PRIVATE Handle<Object> SourceDialectFunctionName(
     Isolate* isolate, Handle<JSFunction> function, Handle<Object> name);
 
+// Returns the source dialect of the script of |function|, or of the target
+// of a bound function. Returns js-eng for other callables, functions that are
+// not user JavaScript, and while the JsEngOnly protector is intact.
+V8_EXPORT_PRIVATE SourceDialect SourceDialectOfFunction(
+    Isolate* isolate, Handle<Object> function);
+
+// Returns |key|, a property key of |holder| that a builtin passes to
+// |callback| (a Proxy trap, a JSON reviver or replacer, toJSON), as the
+// callback's code sees it: SourceDialectKeyName in the source dialect of
+// |callback|.
+V8_EXPORT_PRIVATE Handle<Object> SourceDialectCallbackKey(
+    Isolate* isolate, Handle<Object> callback, Handle<Object> holder,
+    Handle<Object> key);
+
+// Returns |keys|, which |callback| returned as property keys of |holder| (a
+// Proxy ownKeys trap), with each string resolved on |holder| in the source
+// dialect of |callback|. Returns |keys| itself if no key changes.
+V8_EXPORT_PRIVATE Handle<FixedArray> SourceDialectCallbackKeys(
+    Isolate* isolate, Handle<Object> callback, Handle<Object> holder,
+    Handle<FixedArray> keys);
+
+// Returns the key that a builtin reads option |canonical| under from
+// |options|, an object the calling JavaScript code passed (an options bag,
+// an array-like's length): the caller's spelling of |canonical|, resolved on
+// |options|. So js-spa code passes {longitud: 2} where js-eng code passes
+// {length: 2}, and arrays have their length under either spelling.
+V8_EXPORT_PRIVATE Handle<String> SourceDialectOptionKey(
+    Isolate* isolate, Handle<Object> options, Handle<String> canonical);
+
+// Returns |key| with a custom key replaced by its name, as JSON text holds
+// keys. Other keys are returned as they are.
+V8_EXPORT_PRIVATE Handle<String> SourceDialectPlainKey(Isolate* isolate,
+                                                       Handle<String> key);
+
 }  // namespace internal
 }  // namespace v8
 

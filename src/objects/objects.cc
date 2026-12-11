@@ -117,6 +117,7 @@
 #include "src/objects/template-objects-inl.h"
 #include "src/objects/transitions-inl.h"
 #include "src/parsing/preparse-data.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/regexp/regexp.h"
 #include "src/strings/string-builder-inl.h"
 #include "src/strings/string-search.h"
@@ -1127,8 +1128,14 @@ MaybeHandle<Object> Object::GetLengthFromArrayLike(Isolate* isolate,
                                                    Handle<JSReceiver> object) {
   Handle<Object> val;
   Handle<Name> key = isolate->factory()->length_string();
+  // An array's length is its own, engine-defined property, so every
+  // dialect's spelling of length stands for it.
+  if (!object->IsJSArray()) {
+    key = SourceDialectOptionKey(isolate, object,
+                                 isolate->factory()->length_string());
+  }
   ASSIGN_RETURN_ON_EXCEPTION(
-      isolate, val, JSReceiver::GetProperty(isolate, object, key), Object);
+      isolate, val, Object::GetPropertyOrElement(isolate, object, key), Object);
   return Object::ToLength(isolate, val);
 }
 
@@ -1229,7 +1236,8 @@ MaybeHandle<Object> JSProxy::GetProperty(Isolate* isolate,
   }
   // 8. Let trapResult be ? Call(trap, handler, «target, P, Receiver»).
   Handle<Object> trap_result;
-  Handle<Object> args[] = {target, name, receiver};
+  Handle<Object> args[] = {
+      target, SourceDialectCallbackKey(isolate, trap, target, name), receiver};
   ASSIGN_RETURN_ON_EXCEPTION(
       isolate, trap_result,
       Execution::Call(isolate, trap, handler, arraysize(args), args), Object);
@@ -3069,7 +3077,8 @@ Maybe<bool> JSProxy::HasProperty(Isolate* isolate, Handle<JSProxy> proxy,
   }
   // 8. Let booleanTrapResult be ToBoolean(? Call(trap, handler, «target, P»)).
   Handle<Object> trap_result_obj;
-  Handle<Object> args[] = {target, name};
+  Handle<Object> args[] = {
+      target, SourceDialectCallbackKey(isolate, trap, target, name)};
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, trap_result_obj,
       Execution::Call(isolate, trap, handler, arraysize(args), args),
@@ -3141,7 +3150,9 @@ Maybe<bool> JSProxy::SetProperty(Handle<JSProxy> proxy, Handle<Name> name,
   }
 
   Handle<Object> trap_result;
-  Handle<Object> args[] = {target, name, value, receiver};
+  Handle<Object> args[] = {
+      target, SourceDialectCallbackKey(isolate, trap, target, name), value,
+      receiver};
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, trap_result,
       Execution::Call(isolate, trap, handler, arraysize(args), args),
@@ -3188,7 +3199,8 @@ Maybe<bool> JSProxy::DeletePropertyOrElement(Handle<JSProxy> proxy,
   }
 
   Handle<Object> trap_result;
-  Handle<Object> args[] = {target, name};
+  Handle<Object> args[] = {
+      target, SourceDialectCallbackKey(isolate, trap, target, name)};
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, trap_result,
       Execution::Call(isolate, trap, handler, arraysize(args), args),
@@ -3510,7 +3522,9 @@ Maybe<bool> JSProxy::DefineOwnProperty(Isolate* isolate, Handle<JSProxy> proxy,
   // Do not leak private property names.
   DCHECK(!property_name->IsPrivate());
   Handle<Object> trap_result_obj;
-  Handle<Object> args[] = {target, property_name, desc_obj};
+  Handle<Object> args[] = {
+      target, SourceDialectCallbackKey(isolate, trap, target, property_name),
+      desc_obj};
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, trap_result_obj,
       Execution::Call(isolate, trap, handler, arraysize(args), args),
@@ -3670,7 +3684,8 @@ Maybe<bool> JSProxy::GetOwnPropertyDescriptor(Isolate* isolate,
   }
   // 8. Let trapResultObj be ? Call(trap, handler, «target, P»).
   Handle<Object> trap_result_obj;
-  Handle<Object> args[] = {target, name};
+  Handle<Object> args[] = {
+      target, SourceDialectCallbackKey(isolate, trap, target, name)};
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, trap_result_obj,
       Execution::Call(isolate, trap, handler, arraysize(args), args),

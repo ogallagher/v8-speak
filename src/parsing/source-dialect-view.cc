@@ -13,8 +13,10 @@
 #include "src/objects/contexts-inl.h"
 #include "src/objects/fixed-array-inl.h"
 #include "src/objects/hash-table-inl.h"
+#include "src/objects/js-array-inl.h"
 #include "src/objects/js-function-inl.h"
 #include "src/objects/js-objects-inl.h"
+#include "src/objects/js-proxy-inl.h"
 #include "src/objects/lookup-inl.h"
 #include "src/objects/prototype-inl.h"
 #include "src/objects/script-inl.h"
@@ -254,6 +256,10 @@ bool IsEngineDefinedByKind(Isolate* isolate, Handle<JSReceiver> holder,
              name->Equals(*factory->groups_string()) ||
              name->Equals(*factory->indices_string());
     }
+    // Template objects, which tagged templates receive.
+    if (native_context->HasTemplateLiteralObject(JSArray::cast(*holder))) {
+      return name->Equals(*factory->raw_string());
+    }
   }
   return false;
 }
@@ -330,6 +336,10 @@ bool LookupWrittenKey(Isolate* isolate, Handle<String> written,
   return true;
 }
 
+// The most proxies ResolveOnChain follows to their targets. A proxy can be on
+// the prototype chain of its own target.
+constexpr int kMaxResolvedProxies = 32;
+
 // Resolves |key|, a vocabulary word as written, on the prototype chain from
 // |start|: returns its core key if an object on the chain has an
 // engine-defined property of its canonical name, and |written| otherwise.
@@ -338,34 +348,51 @@ bool LookupWrittenKey(Isolate* isolate, Handle<String> written,
 Handle<String> ResolveOnChain(Isolate* isolate, Handle<JSReceiver> start,
                               Handle<Object> receiver, Handle<String> written,
                               const WrittenKey& key, bool* by_map) {
-  for (PrototypeIterator iter(isolate, start, kStartAtReceiver);
-       !iter.IsAtEnd(); iter.Advance()) {
-    Handle<JSReceiver> holder = PrototypeIterator::GetCurrent<JSReceiver>(iter);
-    // Proxies have no engine-defined properties; the global proxy's are on
-    // the global object, which comes next.
-    if (holder->IsJSProxy()) break;
-    if (holder->IsJSGlobalProxy()) continue;
-    LookupIterator it(isolate, holder, key.canonical, holder,
-                      LookupIterator::OWN_SKIP_INTERCEPTOR);
-    if (it.state() != LookupIterator::DATA &&
-        it.state() != LookupIterator::ACCESSOR) {
-      continue;
+  Handle<JSReceiver> chain = start;
+  for (int proxies = 0; proxies <= kMaxResolvedProxies; proxies++) {
+    // A proxy has no properties of its own. A word stands for what it stands
+    // for on the proxy's target, where traps that forward to the target find
+    // it.
+    MaybeHandle<JSReceiver> proxy_target;
+    for (PrototypeIterator iter(isolate, chain, kStartAtReceiver);
+         !iter.IsAtEnd(); iter.Advance()) {
+      Handle<JSReceiver> holder =
+          PrototypeIterator::GetCurrent<JSReceiver>(iter);
+      if (holder->IsJSProxy()) {
+        Object target = JSProxy::cast(*holder).target();
+        if (target.IsJSReceiver()) {
+          proxy_target = handle(JSReceiver::cast(target), isolate);
+        }
+        break;
+      }
+      // The global proxy's properties are on the global object, which comes
+      // next.
+      if (holder->IsJSGlobalProxy()) continue;
+      LookupIterator it(isolate, holder, key.canonical, holder,
+                        LookupIterator::OWN_SKIP_INTERCEPTOR);
+      if (it.state() != LookupIterator::DATA &&
+          it.state() != LookupIterator::ACCESSOR) {
+        continue;
+      }
+      if (IsEngineDefinedByKind(isolate, holder, key.canonical,
+                                key.categories, &it)) {
+        return key.core_key;
+      }
+      // Whether the holder is a builtin object depends on its identity. The
+      // receiver's map does not determine that, but its prototypes are fixed
+      // while the chain's validity cell is valid.
+      if (holder.is_identical_to(receiver)) *by_map = false;
+      // The global object also holds user globals, so only builtin global
+      // names count there.
+      if (IsBuiltinObject(isolate, holder) &&
+          (!holder->IsJSGlobalObject() ||
+           (key.categories & kCoreIdentifierGlobal))) {
+        return key.core_key;
+      }
     }
-    if (IsEngineDefinedByKind(isolate, holder, key.canonical, key.categories,
-                              &it)) {
-      return key.core_key;
-    }
-    // Whether the holder is a builtin object depends on its identity. The
-    // receiver's map does not determine that, but its prototypes are fixed
-    // while the chain's validity cell is valid.
-    if (holder.is_identical_to(receiver)) *by_map = false;
-    // The global object also holds user globals, so only builtin global
-    // names count there.
-    if (IsBuiltinObject(isolate, holder) &&
-        (!holder->IsJSGlobalObject() ||
-         (key.categories & kCoreIdentifierGlobal))) {
-      return key.core_key;
-    }
+    if (!proxy_target.ToHandle(&chain)) break;
+    // The receiver's map does not determine a proxy's target.
+    *by_map = false;
   }
   return written;
 }
@@ -717,6 +744,75 @@ Handle<Object> SourceDialectFunctionName(Isolate* isolate,
     return name;
   }
   return handle(String::cast(spelling), isolate);
+}
+
+SourceDialect SourceDialectOfFunction(Isolate* isolate,
+                                      Handle<Object> function) {
+  if (Protectors::IsJsEngOnlyIntact(isolate)) return SourceDialect::kJsEng;
+  Object object = *function;
+  while (object.IsJSBoundFunction()) {
+    object = JSBoundFunction::cast(object).bound_target_function();
+  }
+  if (!object.IsJSFunction()) return SourceDialect::kJsEng;
+  SharedFunctionInfo shared = JSFunction::cast(object).shared();
+  Object script = shared.script();
+  if (!script.IsScript() || !shared.IsUserJavaScript()) {
+    return SourceDialect::kJsEng;
+  }
+  return ScriptSourceDialect(Script::cast(script));
+}
+
+Handle<Object> SourceDialectCallbackKey(Isolate* isolate,
+                                        Handle<Object> callback,
+                                        Handle<Object> holder,
+                                        Handle<Object> key) {
+  if (!key->IsString()) return key;
+  return SourceDialectKeyName(isolate, holder, key,
+                              SourceDialectOfFunction(isolate, callback));
+}
+
+Handle<FixedArray> SourceDialectCallbackKeys(Isolate* isolate,
+                                             Handle<Object> callback,
+                                             Handle<Object> holder,
+                                             Handle<FixedArray> keys) {
+  SourceDialect source_dialect = SourceDialectOfFunction(isolate, callback);
+  if (source_dialect == SourceDialect::kJsEng) return keys;
+  Handle<FixedArray> result = keys;
+  for (int i = 0; i < keys->length(); i++) {
+    Handle<Object> key(keys->get(i), isolate);
+    Handle<Object> resolved =
+        SourceDialectResolveKey(isolate, holder, key, source_dialect);
+    if (*resolved == *key) continue;
+    if (result.is_identical_to(keys)) {
+      result = isolate->factory()->CopyFixedArray(keys);
+    }
+    result->set(i, *resolved);
+  }
+  return result;
+}
+
+Handle<String> SourceDialectOptionKey(Isolate* isolate,
+                                      Handle<Object> options,
+                                      Handle<String> canonical) {
+  SourceDialect source_dialect = SourceDialectOfCaller(isolate);
+  if (source_dialect == SourceDialect::kJsEng) return canonical;
+  CoreIdentifierIndex collision;
+  Handle<String> spelling =
+      SourceDialectToString(isolate, source_dialect, canonical, &collision);
+  return Handle<String>::cast(
+      SourceDialectResolveKey(isolate, options, spelling, source_dialect));
+}
+
+Handle<String> SourceDialectPlainKey(Isolate* isolate, Handle<String> key) {
+  if (!IsCustomKey(*key)) return key;
+  // The rest of a custom key is a canonical name, in ASCII.
+  std::vector<uint8_t> chars;
+  chars.reserve(key->length() - 1);
+  for (int i = 1; i < key->length(); i++) {
+    chars.push_back(static_cast<uint8_t>(key->Get(i)));
+  }
+  return isolate->factory()->InternalizeString(
+      base::Vector<const uint8_t>(chars.data(), chars.size()));
 }
 
 }  // namespace internal

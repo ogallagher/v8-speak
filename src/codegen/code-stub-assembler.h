@@ -2585,6 +2585,20 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
                                            TNode<Object> receiver,
                                            TNode<Object> key,
                                            TNode<Smi> source_dialect);
+  // Returns the key that a builtin reads option |canonical| under from
+  // |options|, an object the caller passed (see SourceDialectOptionKey).
+  TNode<Name> SourceDialectOptionKey(TNode<Context> context,
+                                     TNode<Object> options,
+                                     TNode<String> canonical);
+  // Returns the key of the length of array-like |object|, as
+  // SourceDialectOptionKey of "length" on it.
+  TNode<Name> ArrayLikeLengthKey(TNode<Context> context, TNode<Object> object);
+  // Returns |key|, a property key of |holder| passed to |callback|, as the
+  // callback's code sees it (see SourceDialectCallbackKey).
+  TNode<Object> SourceDialectCallbackKey(TNode<Context> context,
+                                         TNode<Object> callback,
+                                         TNode<Object> holder,
+                                         TNode<Object> key);
   TNode<BoolT> IsAlwaysSharedSpaceJSObjectInstanceType(
       TNode<Int32T> instance_type);
   TNode<BoolT> IsArrayIteratorProtectorCellInvalid();

@@ -65,6 +65,13 @@ V8_WARN_UNUSED_RESULT static Maybe<T> GetStringOption(
   return Just(default_value);
 }
 
+// Returns the key that |options|, which the calling JavaScript code passed,
+// holds option |property| under: the caller's spelling of it (see
+// SourceDialectOptionKey).
+V8_EXPORT_PRIVATE Handle<Name> OptionKey(Isolate* isolate,
+                                         Handle<JSReceiver> options,
+                                         Handle<String> property);
+
 // A helper template to get string from option into a enum.
 // The enum in the enum_values is the corresponding value to the strings
 // in the str_values. If the option does not contains name,
@@ -83,7 +90,8 @@ V8_WARN_UNUSED_RESULT static Maybe<T> GetStringOrBooleanOption(
   Handle<Object> value;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, value,
-      Object::GetPropertyOrElement(isolate, options, property_str),
+      Object::GetPropertyOrElement(
+          isolate, options, OptionKey(isolate, options, property_str)),
       Nothing<T>());
   // 2. If value is undefined, then return fallback.
   if (value->IsUndefined(isolate)) {

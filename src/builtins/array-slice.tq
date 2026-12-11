@@ -225,7 +225,7 @@ ArrayPrototypeSlice(
   }
 
   // 11. Perform ? Set(A, "length", n, true).
-  SetProperty(a, kLengthString, n);
+  SetProperty(a, ArrayLikeLengthKey(a), n);
 
   // 12. Return A.
   return a;

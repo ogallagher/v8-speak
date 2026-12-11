@@ -21,6 +21,7 @@
 #include "src/objects/prototype-info.h"
 #include "src/objects/prototype.h"
 #include "src/objects/slots-atomic-inl.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/utils/identity-map.h"
 #include "src/zone/zone-hashmap.h"
 
@@ -1269,6 +1270,9 @@ Maybe<bool> KeyAccumulator::CollectOwnJSProxyKeys(Handle<JSReceiver> receiver,
       Object::CreateListFromArrayLike(isolate_, trap_result_array,
                                       ElementTypes::kStringAndSymbol),
       Nothing<bool>());
+  // The trap returns keys as its own code writes them.
+  trap_result =
+      SourceDialectCallbackKeys(isolate_, trap, target, trap_result);
   // 9. If trapResult contains any duplicate entries, throw a TypeError
   // exception. Combine with step 18
   // 18. Let uncheckedResultKeys be a new List which is a copy of trapResult.

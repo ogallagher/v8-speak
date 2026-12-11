@@ -329,6 +329,27 @@ RUNTIME_FUNCTION(Runtime_SourceDialectOfCaller) {
   return Smi::FromInt(static_cast<int>(SourceDialectOfCaller(isolate)));
 }
 
+// Returns the key that a builtin reads option |canonical| under from the
+// object the caller passed; see SourceDialectOptionKey.
+RUNTIME_FUNCTION(Runtime_SourceDialectOptionKey) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(2, args.length());
+  Handle<Object> options = args.at(0);
+  Handle<String> canonical = args.at<String>(1);
+  return *SourceDialectOptionKey(isolate, options, canonical);
+}
+
+// Returns a key of a holder as the callback it is passed to sees it; see
+// SourceDialectCallbackKey.
+RUNTIME_FUNCTION(Runtime_SourceDialectCallbackKey) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(3, args.length());
+  Handle<Object> callback = args.at(0);
+  Handle<Object> holder = args.at(1);
+  Handle<Object> key = args.at(2);
+  return *SourceDialectCallbackKey(isolate, callback, holder, key);
+}
+
 namespace {
 
 // Replaces the key of each of |entries|, new [key, value] arrays of own

@@ -74,6 +74,7 @@
 #include "src/objects/oddball.h"
 #include "src/objects/property-cell.h"
 #include "src/objects/property-descriptor.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/objects/property.h"
 #include "src/objects/prototype-info.h"
 #include "src/objects/prototype.h"
@@ -4319,7 +4320,9 @@ MaybeHandle<Object> JSObject::ReadFromOptionsBag(Handle<Object> options,
                                                  Isolate* isolate) {
   if (options->IsJSReceiver()) {
     Handle<JSReceiver> js_options = Handle<JSReceiver>::cast(options);
-    return JSObject::GetProperty(isolate, js_options, option_name);
+    return JSObject::GetProperty(
+        isolate, js_options,
+        SourceDialectOptionKey(isolate, js_options, option_name));
   }
   return MaybeHandle<Object>(isolate->factory()->undefined_value());
 }

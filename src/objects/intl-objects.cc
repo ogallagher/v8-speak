@@ -1531,32 +1531,36 @@ Maybe<Intl::NumberFormatDigitOptions> Intl::SetNumberFormatDigitOptions(
   Handle<Object> mnfd_obj;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, mnfd_obj,
-      JSReceiver::GetProperty(isolate, options,
-                              factory->minimumFractionDigits_string()),
+      JSReceiver::GetProperty(
+          isolate, options,
+          OptionKey(isolate, options, factory->minimumFractionDigits_string())),
       Nothing<NumberFormatDigitOptions>());
 
   // 7. Let mxfd be ? Get(options, "maximumFractionDigits").
   Handle<Object> mxfd_obj;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, mxfd_obj,
-      JSReceiver::GetProperty(isolate, options,
-                              factory->maximumFractionDigits_string()),
+      JSReceiver::GetProperty(
+          isolate, options,
+          OptionKey(isolate, options, factory->maximumFractionDigits_string())),
       Nothing<NumberFormatDigitOptions>());
 
   // 8.  Let mnsd be ? Get(options, "minimumSignificantDigits").
   Handle<Object> mnsd_obj;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, mnsd_obj,
-      JSReceiver::GetProperty(isolate, options,
-                              factory->minimumSignificantDigits_string()),
+      JSReceiver::GetProperty(
+          isolate, options,
+          OptionKey(isolate, options, factory->minimumSignificantDigits_string())),
       Nothing<NumberFormatDigitOptions>());
 
   // 9. Let mxsd be ? Get(options, "maximumSignificantDigits").
   Handle<Object> mxsd_obj;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, mxsd_obj,
-      JSReceiver::GetProperty(isolate, options,
-                              factory->maximumSignificantDigits_string()),
+      JSReceiver::GetProperty(
+          isolate, options,
+          OptionKey(isolate, options, factory->maximumSignificantDigits_string())),
       Nothing<NumberFormatDigitOptions>());
 
   digit_options.rounding_priority = RoundingPriority::kAuto;

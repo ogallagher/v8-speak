@@ -237,7 +237,7 @@ transitioning macro FillDeletedElementsArray(
     k++;
   }
   // 12. Perform ? Set(A, "length", actualDeleteCount, true).
-  SetProperty(a, kLengthString, actualDeleteCount);
+  SetProperty(a, ArrayLikeLengthKey(a), actualDeleteCount);
   return a;
 }
 
@@ -374,7 +374,8 @@ transitioning macro SlowSplice(
 
   // 19. Perform ? Set(O, "length", len - actualDeleteCount + itemCount,
   // true).
-  SetProperty(o, kLengthString, len - actualDeleteCount + itemCount);
+  SetProperty(
+      o, ArrayLikeLengthKey(o), len - actualDeleteCount + itemCount);
 
   return a;
 }

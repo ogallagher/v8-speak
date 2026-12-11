@@ -370,7 +370,7 @@ transitioning macro ConstructByJSReceiver(implicit context: Context)(
     ConstructByIterable(obj, iteratorMethod)
         otherwise IfConstructByArrayLike;
   } label IfIteratorUndefined {
-    const lengthObj: JSAny = GetProperty(obj, kLengthString);
+    const lengthObj: JSAny = GetProperty(obj, ArrayLikeLengthKey(obj));
     const lengthNumber: Number = ToLength_Inline(lengthObj);
     // Throw RangeError here if the length does not fit in uintptr because
     // such a length will not pass bounds checks in ConstructByArrayLike()

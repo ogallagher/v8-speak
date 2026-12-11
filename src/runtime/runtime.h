@@ -345,6 +345,8 @@ namespace internal {
   I(SourceDialectKey, 4, 1)                                            \
   F(SourceDialectClassKey, 4, 1)                                       \
   F(SourceDialectOfCaller, 0, 1)                                       \
+  F(SourceDialectOptionKey, 2, 1)                                      \
+  F(SourceDialectCallbackKey, 3, 1)                                    \
   I(SourceDialectKeyName, 3, 1)                                        \
   F(SourceDialectSuperKey, 3, 1)                                       \
   F(ObjectValues, 1, 1)                                                \

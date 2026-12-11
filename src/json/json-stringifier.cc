@@ -6,6 +6,7 @@
 
 #include "src/base/strings.h"
 #include "src/common/message-template.h"
+#include "src/execution/protectors-inl.h"
 #include "src/numbers/conversions.h"
 #include "src/objects/heap-number-inl.h"
 #include "src/objects/js-array-inl.h"
@@ -15,6 +16,7 @@
 #include "src/objects/oddball-inl.h"
 #include "src/objects/ordered-hash-table.h"
 #include "src/objects/smi.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/strings/string-builder-inl.h"
 
 namespace v8 {
@@ -129,6 +131,13 @@ class JsonStringifier {
   Handle<String> tojson_string_;
   Handle<FixedArray> property_list_;
   Handle<JSReceiver> replacer_function_;
+  // Whether code in source dialects other than js-eng exists. JSON text
+  // holds property keys as they are stored, with custom keys as their names,
+  // and callbacks see keys in their own source dialect.
+  bool source_dialects_;
+  // The source dialect of the code that called JSON.stringify, in which the
+  // names in property_list_ are written.
+  SourceDialect caller_source_dialect_;
   base::uc16* gap_;
   int indent_;
 
@@ -216,6 +225,8 @@ const char* const JsonStringifier::JsonEscapeTable =
 JsonStringifier::JsonStringifier(Isolate* isolate)
     : isolate_(isolate),
       builder_(isolate),
+      source_dialects_(!Protectors::IsJsEngOnlyIntact(isolate)),
+      caller_source_dialect_(SourceDialect::kJsEng),
       gap_(nullptr),
       indent_(0),
       stack_() {
@@ -285,6 +296,9 @@ bool JsonStringifier::InitializeReplacer(Handle<Object> replacer) {
     }
     property_list_ = OrderedHashSet::ConvertToKeysArray(
         isolate_, set, GetKeysConversion::kKeepNumbers);
+    if (source_dialects_) {
+      caller_source_dialect_ = SourceDialectOfCaller(isolate_);
+    }
     property_list_ = handle_scope.CloseAndEscape(property_list_);
   } else if (replacer->IsCallable()) {
     replacer_function_ = Handle<JSReceiver>::cast(replacer);
@@ -347,6 +361,10 @@ MaybeHandle<Object> JsonStringifier::ApplyToJsonFunction(Handle<Object> object,
 
   // Call toJSON function.
   if (key->IsSmi()) key = factory()->NumberToString(key);
+  // The key of the top-level value is empty and has no holder.
+  if (source_dialects_ && !stack_.empty()) {
+    key = SourceDialectCallbackKey(isolate_, fun, stack_.back().second, key);
+  }
   Handle<Object> argv[] = {key};
   ASSIGN_RETURN_ON_EXCEPTION(isolate_, object,
                              Execution::Call(isolate_, fun, object, 1, argv),
@@ -358,8 +376,11 @@ MaybeHandle<Object> JsonStringifier::ApplyReplacerFunction(
     Handle<Object> value, Handle<Object> key, Handle<Object> initial_holder) {
   HandleScope scope(isolate_);
   if (key->IsSmi()) key = factory()->NumberToString(key);
-  Handle<Object> argv[] = {key, value};
   Handle<JSReceiver> holder = CurrentHolder(value, initial_holder);
+  if (source_dialects_) {
+    key = SourceDialectCallbackKey(isolate_, replacer_function_, holder, key);
+  }
+  Handle<Object> argv[] = {key, value};
   ASSIGN_RETURN_ON_EXCEPTION(
       isolate_, value,
       Execution::Call(isolate_, replacer_function_, holder, 2, argv), Object);
@@ -903,6 +924,9 @@ JsonStringifier::Result JsonStringifier::SerializeJSObject(
 JsonStringifier::Result JsonStringifier::SerializeJSReceiverSlow(
     Handle<JSReceiver> object) {
   Handle<FixedArray> contents = property_list_;
+  // A replacer's names are written in the caller's source dialect.
+  const bool resolve_keys = !contents.is_null() &&
+                            caller_source_dialect_ != SourceDialect::kJsEng;
   if (contents.is_null()) {
     ASSIGN_RETURN_ON_EXCEPTION_VALUE(
         isolate_, contents,
@@ -916,6 +940,10 @@ JsonStringifier::Result JsonStringifier::SerializeJSReceiverSlow(
   bool comma = false;
   for (int i = 0; i < contents->length(); i++) {
     Handle<String> key(String::cast(contents->get(i)), isolate_);
+    if (resolve_keys) {
+      key = Handle<String>::cast(SourceDialectResolveKey(
+          isolate_, object, key, caller_source_dialect_));
+    }
     Handle<Object> property;
     ASSIGN_RETURN_ON_EXCEPTION_VALUE(
         isolate_, property, Object::GetPropertyOrElement(isolate_, object, key),
@@ -1126,7 +1154,9 @@ void JsonStringifier::Separator(bool first) {
 void JsonStringifier::SerializeDeferredKey(bool deferred_comma,
                                            Handle<Object> deferred_key) {
   Separator(!deferred_comma);
-  SerializeString(Handle<String>::cast(deferred_key));
+  Handle<String> key = Handle<String>::cast(deferred_key);
+  if (source_dialects_) key = SourceDialectPlainKey(isolate_, key);
+  SerializeString(key);
   builder_.AppendCharacter(':');
   if (gap_ != nullptr) builder_.AppendCharacter(' ');
 }

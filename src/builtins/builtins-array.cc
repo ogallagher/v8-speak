@@ -22,6 +22,7 @@
 #include "src/objects/objects-inl.h"
 #include "src/objects/prototype.h"
 #include "src/objects/smi.h"
+#include "src/parsing/source-dialect-view.h"
 
 namespace v8 {
 namespace internal {
@@ -166,6 +167,14 @@ V8_WARN_UNUSED_RESULT Maybe<double> GetLengthProperty(
   return Just(raw_length_number->Number());
 }
 
+// Returns the key of the length of |receiver|, an array-like the caller
+// passed: the caller's spelling of length, resolved on it.
+Handle<Name> ArrayLikeLengthKey(Isolate* isolate, Handle<JSReceiver> receiver) {
+  if (receiver->IsJSArray()) return isolate->factory()->length_string();
+  return SourceDialectOptionKey(isolate, receiver,
+                                isolate->factory()->length_string());
+}
+
 // Set "length" property, has "fast-path" for JSArrays.
 // Returns Nothing if something went wrong.
 V8_WARN_UNUSED_RESULT MaybeHandle<Object> SetLengthProperty(
@@ -181,7 +190,7 @@ V8_WARN_UNUSED_RESULT MaybeHandle<Object> SetLengthProperty(
   }
 
   return Object::SetProperty(
-      isolate, receiver, isolate->factory()->length_string(),
+      isolate, receiver, ArrayLikeLengthKey(isolate, receiver),
       isolate->factory()->NewNumber(length), StoreOrigin::kMaybeKeyed,
       Just(ShouldThrow::kThrowOnError));
 }
@@ -358,7 +367,7 @@ V8_WARN_UNUSED_RESULT Object GenericArrayPush(Isolate* isolate,
   Handle<Object> final_length = isolate->factory()->NewNumber(length);
   RETURN_FAILURE_ON_EXCEPTION(
       isolate, Object::SetProperty(isolate, receiver,
-                                   isolate->factory()->length_string(),
+                                   ArrayLikeLengthKey(isolate, receiver),
                                    final_length, StoreOrigin::kMaybeKeyed,
                                    Just(ShouldThrow::kThrowOnError)));
 
@@ -416,7 +425,7 @@ V8_WARN_UNUSED_RESULT Object GenericArrayPop(Isolate* isolate,
     // a. Perform ? Set(O, "length", 0, true).
     RETURN_FAILURE_ON_EXCEPTION(
         isolate, Object::SetProperty(isolate, receiver,
-                                     isolate->factory()->length_string(),
+                                     ArrayLikeLengthKey(isolate, receiver),
                                      Handle<Smi>(Smi::zero(), isolate),
                                      StoreOrigin::kMaybeKeyed,
                                      Just(ShouldThrow::kThrowOnError)));
@@ -445,7 +454,7 @@ V8_WARN_UNUSED_RESULT Object GenericArrayPop(Isolate* isolate,
   // e. Perform ? Set(O, "length", newLen, true).
   RETURN_FAILURE_ON_EXCEPTION(
       isolate, Object::SetProperty(isolate, receiver,
-                                   isolate->factory()->length_string(),
+                                   ArrayLikeLengthKey(isolate, receiver),
                                    new_length, StoreOrigin::kMaybeKeyed,
                                    Just(ShouldThrow::kThrowOnError)));
 

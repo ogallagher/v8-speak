@@ -21,6 +21,7 @@
 #include "src/objects/struct-inl.h"
 #include "src/parsing/parse-info.h"
 #include "src/parsing/parsing.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/roots/roots.h"
 #include "src/strings/string-builder-inl.h"
 
@@ -563,8 +564,12 @@ MaybeHandle<JSObject> ErrorUtils::Construct(
     Handle<Name> cause_string = isolate->factory()->cause_string();
     if (options->IsJSReceiver()) {
       Handle<JSReceiver> js_options = Handle<JSReceiver>::cast(options);
+      // The options hold the cause under the caller's spelling.
+      Handle<Name> cause_key =
+          SourceDialectOptionKey(isolate, js_options,
+                                 isolate->factory()->cause_string());
       Maybe<bool> has_cause =
-          JSObject::HasProperty(isolate, js_options, cause_string);
+          JSObject::HasProperty(isolate, js_options, cause_key);
       if (has_cause.IsNothing()) {
         DCHECK((isolate)->has_pending_exception());
         return MaybeHandle<JSObject>();
@@ -573,7 +578,7 @@ MaybeHandle<JSObject> ErrorUtils::Construct(
         Handle<Object> cause;
         ASSIGN_RETURN_ON_EXCEPTION(
             isolate, cause,
-            JSObject::GetProperty(isolate, js_options, cause_string), JSObject);
+            JSObject::GetProperty(isolate, js_options, cause_key), JSObject);
         RETURN_ON_EXCEPTION(isolate,
                             JSObject::SetOwnPropertyIgnoreAttributes(
                                 err, cause_string, cause, DONT_ENUM),

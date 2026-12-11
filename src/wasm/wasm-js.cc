@@ -27,6 +27,7 @@
 #include "src/objects/objects-inl.h"
 #include "src/objects/shared-function-info.h"
 #include "src/objects/templates.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/wasm/function-compiler.h"
 #include "src/wasm/streaming-decoder.h"
 #include "src/wasm/value-type.h"
@@ -1063,6 +1064,15 @@ bool GetIntegerProperty(v8::Isolate* isolate, ErrorThrower* thrower,
   return true;
 }
 
+// Returns the key that |descriptor|, which the calling JavaScript code
+// passed, holds |name| under: the caller's spelling of it.
+Local<String> DescriptorKey(v8::Isolate* isolate, Local<v8::Object> descriptor,
+                            Local<String> name) {
+  return Utils::ToLocal(i::SourceDialectOptionKey(
+      reinterpret_cast<i::Isolate*>(isolate), Utils::OpenHandle(*descriptor),
+      Utils::OpenHandle(*name)));
+}
+
 bool GetOptionalIntegerProperty(v8::Isolate* isolate, ErrorThrower* thrower,
                                 Local<Context> context,
                                 Local<v8::Object> object,
@@ -1070,7 +1080,8 @@ bool GetOptionalIntegerProperty(v8::Isolate* isolate, ErrorThrower* thrower,
                                 int64_t* result, int64_t lower_bound,
                                 uint64_t upper_bound) {
   v8::Local<v8::Value> value;
-  if (!object->Get(context, property).ToLocal(&value)) {
+  if (!object->Get(context, DescriptorKey(isolate, object, property))
+           .ToLocal(&value)) {
     return false;
   }
 
@@ -1165,7 +1176,8 @@ void WebAssemblyTable(const v8::FunctionCallbackInfo<v8::Value>& args) {
   // The descriptor's 'element'.
   {
     v8::MaybeLocal<v8::Value> maybe =
-        descriptor->Get(context, v8_str(isolate, "element"));
+        descriptor->Get(context, DescriptorKey(isolate, descriptor,
+                                               v8_str(isolate, "element")));
     v8::Local<v8::Value> value;
     if (!maybe.ToLocal(&value)) return;
     v8::Local<v8::String> string;
@@ -1314,7 +1326,8 @@ void WebAssemblyMemory(const v8::FunctionCallbackInfo<v8::Value>& args) {
   auto shared = i::SharedFlag::kNotShared;
   // Shared property of descriptor
   Local<String> shared_key = v8_str(isolate, "shared");
-  v8::MaybeLocal<v8::Value> maybe_value = descriptor->Get(context, shared_key);
+  v8::MaybeLocal<v8::Value> maybe_value = descriptor->Get(
+      context, DescriptorKey(isolate, descriptor, shared_key));
   v8::Local<v8::Value> value;
   if (maybe_value.ToLocal(&value)) {
     shared = value->BooleanValue(isolate) ? i::SharedFlag::kShared
@@ -1482,7 +1495,8 @@ void WebAssemblyGlobal(const v8::FunctionCallbackInfo<v8::Value>& args) {
   bool is_mutable = false;
   {
     Local<String> mutable_key = v8_str(isolate, "mutable");
-    v8::MaybeLocal<v8::Value> maybe = descriptor->Get(context, mutable_key);
+    v8::MaybeLocal<v8::Value> maybe = descriptor->Get(
+        context, DescriptorKey(isolate, descriptor, mutable_key));
     v8::Local<v8::Value> value;
     if (maybe.ToLocal(&value)) {
       is_mutable = value->BooleanValue(isolate);
@@ -1498,7 +1512,8 @@ void WebAssemblyGlobal(const v8::FunctionCallbackInfo<v8::Value>& args) {
   i::wasm::ValueType type;
   {
     v8::MaybeLocal<v8::Value> maybe =
-        descriptor->Get(context, v8_str(isolate, "value"));
+        descriptor->Get(context, DescriptorKey(isolate, descriptor,
+                                               v8_str(isolate, "value")));
     if (!GetValueType(isolate, maybe, context, &type, enabled_features)) return;
     if (type == i::wasm::kWasmVoid) {
       thrower.TypeError(

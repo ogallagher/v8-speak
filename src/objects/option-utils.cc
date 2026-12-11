@@ -6,6 +6,7 @@
 
 #include "src/numbers/conversions.h"
 #include "src/objects/objects-inl.h"
+#include "src/parsing/source-dialect-view.h"
 
 namespace v8 {
 namespace internal {
@@ -45,6 +46,11 @@ MaybeHandle<JSReceiver> CoerceOptionsToObject(Isolate* isolate,
   return Handle<JSReceiver>::cast(options);
 }
 
+Handle<Name> OptionKey(Isolate* isolate, Handle<JSReceiver> options,
+                       Handle<String> property) {
+  return SourceDialectOptionKey(isolate, options, property);
+}
+
 Maybe<bool> GetStringOption(Isolate* isolate, Handle<JSReceiver> options,
                             const char* property,
                             const std::vector<const char*>& values,
@@ -57,7 +63,8 @@ Maybe<bool> GetStringOption(Isolate* isolate, Handle<JSReceiver> options,
   Handle<Object> value;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, value,
-      Object::GetPropertyOrElement(isolate, options, property_str),
+      Object::GetPropertyOrElement(
+          isolate, options, OptionKey(isolate, options, property_str)),
       Nothing<bool>());
 
   if (value->IsUndefined(isolate)) {
@@ -108,7 +115,8 @@ V8_WARN_UNUSED_RESULT Maybe<bool> GetBoolOption(Isolate* isolate,
   Handle<Object> value;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
       isolate, value,
-      Object::GetPropertyOrElement(isolate, options, property_str),
+      Object::GetPropertyOrElement(
+          isolate, options, OptionKey(isolate, options, property_str)),
       Nothing<bool>());
 
   // 2. If value is not undefined, then
@@ -161,7 +169,9 @@ Maybe<int> GetNumberOption(Isolate* isolate, Handle<JSReceiver> options,
   // 1. Let value be ? Get(options, property).
   Handle<Object> value;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
-      isolate, value, JSReceiver::GetProperty(isolate, options, property),
+      isolate, value,
+      JSReceiver::GetProperty(isolate, options,
+                              OptionKey(isolate, options, property)),
       Nothing<int>());
 
   // Return ? DefaultNumberOption(value, minimum, maximum, fallback).
@@ -176,7 +186,9 @@ Maybe<double> GetNumberOptionAsDouble(Isolate* isolate,
   // 1. Let value be ? Get(options, property).
   Handle<Object> value;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
-      isolate, value, JSReceiver::GetProperty(isolate, options, property),
+      isolate, value,
+      JSReceiver::GetProperty(isolate, options,
+                              OptionKey(isolate, options, property)),
       Nothing<double>());
   // 2. If value is undefined, then
   if (value->IsUndefined()) {

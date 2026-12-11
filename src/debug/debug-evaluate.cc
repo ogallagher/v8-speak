@@ -383,6 +383,8 @@ bool DebugEvaluate::IsSideEffectFreeIntrinsic(Runtime::FunctionId id) {
   V(SourceDialectKeyName)                     \
   V(SourceDialectLoadLookupSlot)              \
   V(SourceDialectOfCaller)                    \
+  V(SourceDialectOptionKey)                   \
+  V(SourceDialectCallbackKey)                 \
   V(SourceDialectLoadLookupSlotForCall)       \
   V(SourceDialectSuperKey)                    \
   V(ObjectValues)                             \

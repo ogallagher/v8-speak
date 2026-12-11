@@ -6545,6 +6545,52 @@ TNode<Object> CodeStubAssembler::SourceDialectPropertyKeyOn(
   return result.value();
 }
 
+TNode<Name> CodeStubAssembler::SourceDialectOptionKey(
+    TNode<Context> context, TNode<Object> options, TNode<String> canonical) {
+  TVARIABLE(Name, result, canonical);
+  Label done(this), resolve(this, Label::kDeferred);
+  Branch(IsJsEngOnlyProtectorCellInvalid(), &resolve, &done);
+  BIND(&resolve);
+  result =
+      CAST(CallRuntime(Runtime::kSourceDialectOptionKey, context, options,
+                       canonical));
+  Goto(&done);
+  BIND(&done);
+  return result.value();
+}
+
+TNode<Name> CodeStubAssembler::ArrayLikeLengthKey(TNode<Context> context,
+                                                  TNode<Object> object) {
+  TVARIABLE(Name, result, LengthStringConstant());
+  Label done(this), resolve(this, Label::kDeferred);
+  GotoIfNot(IsJsEngOnlyProtectorCellInvalid(), &done);
+  // An array's length is its own, engine-defined property, so every
+  // dialect's spelling of length stands for it.
+  GotoIf(TaggedIsSmi(object), &resolve);
+  Branch(IsJSArray(CAST(object)), &done, &resolve);
+  BIND(&resolve);
+  result = SourceDialectOptionKey(context, object, LengthStringConstant());
+  Goto(&done);
+  BIND(&done);
+  return result.value();
+}
+
+TNode<Object> CodeStubAssembler::SourceDialectCallbackKey(
+    TNode<Context> context, TNode<Object> callback, TNode<Object> holder,
+    TNode<Object> key) {
+  TVARIABLE(Object, result, key);
+  Label done(this), convert(this, Label::kDeferred);
+  GotoIfNot(IsJsEngOnlyProtectorCellInvalid(), &done);
+  GotoIf(TaggedIsSmi(key), &done);
+  Branch(IsString(CAST(key)), &convert, &done);
+  BIND(&convert);
+  result = CallRuntime(Runtime::kSourceDialectCallbackKey, context, callback,
+                       holder, key);
+  Goto(&done);
+  BIND(&done);
+  return result.value();
+}
+
 TNode<BoolT> CodeStubAssembler::IsMegaDOMProtectorCellInvalid() {
   TNode<Smi> invalid = SmiConstant(Protectors::kProtectorInvalid);
   TNode<PropertyCell> cell = MegaDOMProtectorConstant();
@@ -16075,7 +16121,7 @@ TNode<JSArray> CodeStubAssembler::ArrayCreate(TNode<Context> context,
 void CodeStubAssembler::SetPropertyLength(TNode<Context> context,
                                           TNode<Object> array,
                                           TNode<Number> length) {
-  SetPropertyStrict(context, array, CodeStubAssembler::LengthStringConstant(),
+  SetPropertyStrict(context, array, ArrayLikeLengthKey(context, array),
                     length);
 }
 

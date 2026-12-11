@@ -69,7 +69,9 @@ ProxySetProperty(implicit context: Context)(
     //      exception.
     // 12. Return true.
     const trapResult =
-        Call(context, trap, handler, target, key, value, receiverValue);
+        Call(
+        context, trap, handler, target,
+        SourceDialectCallbackKey(trap, target, key), value, receiverValue);
     if (ToBoolean(trapResult)) {
       CheckGetSetTrapResult(target, proxy, name, value, kProxySet);
       return value;

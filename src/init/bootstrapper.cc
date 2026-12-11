@@ -261,6 +261,10 @@ class Genesis {
   void CollectSourceDialectBuiltinObjects();
   // Adds a global object that replaced the deserialized one to those objects.
   void RecordSourceDialectGlobalObject(Handle<JSGlobalObject> global_object);
+  // Adds the objects installed after those were recorded, such as the
+  // WebAssembly namespace, to those objects.
+  static void RecordSourceDialectSpecialObjects(
+      Isolate* isolate, Handle<NativeContext> native_context);
 
   Handle<JSFunction> InstallTypedArray(const char* name,
                                        ElementsKind elements_kind,
@@ -6254,6 +6258,8 @@ bool Genesis::InstallSpecialObjects(Isolate* isolate,
   }
 #endif  // V8_EXPOSE_MEMORY_CORRUPTION_API
 
+  RecordSourceDialectSpecialObjects(isolate,
+                                    Handle<NativeContext>::cast(native_context));
   return true;
 }
 
@@ -6386,80 +6392,125 @@ bool Genesis::InstallExtension(Isolate* isolate,
   return true;
 }
 
-void Genesis::CollectSourceDialectBuiltinObjects() {
-  // Walks the objects reachable from the global object and the native
-  // context's slots, through prototypes (also of the maps in those slots),
-  // data property values, accessor functions and the prototype property of
-  // functions, which is a native accessor.
-  Handle<ObjectHashSet> visited = ObjectHashSet::New(isolate(), 4096);
+namespace {
+
+// Returns the objects reachable from |roots| through prototypes (also of the
+// maps among |roots|), data property values, accessor functions and the
+// prototype property of functions, which is a native accessor. Leaves out,
+// and does not walk, the objects in |known|, a builtin object table or
+// undefined.
+std::vector<Handle<JSReceiver>> NewSourceDialectBuiltinObjects(
+    Isolate* isolate, Handle<Object> known,
+    const std::vector<Handle<Object>>& roots) {
+  Handle<ObjectHashSet> visited = ObjectHashSet::New(isolate, 4096);
   std::vector<Handle<JSReceiver>> objects;
   std::vector<Handle<JSReceiver>> worklist;
-  auto visit = [&](Object object) {
+  auto add = [&](Object object) {
+    if (object.IsMap()) object = Map::cast(object).prototype();
     if (!object.IsJSReceiver()) return;
-    Handle<JSReceiver> receiver(JSReceiver::cast(object), isolate());
-    if (visited->Has(isolate(), receiver)) return;
-    visited = ObjectHashSet::Add(isolate(), visited, receiver);
+    Handle<JSReceiver> receiver(JSReceiver::cast(object), isolate);
+    if (visited->Has(isolate, receiver)) return;
+    if (SourceDialectIsBuiltinObject(*known, *receiver)) return;
+    visited = ObjectHashSet::Add(isolate, visited, receiver);
     objects.push_back(receiver);
     worklist.push_back(receiver);
   };
-  visit(native_context()->global_object());
-  for (int i = 0; i < Context::NATIVE_CONTEXT_SLOTS; i++) {
-    Object slot = native_context()->get(i);
-    if (slot.IsMap()) {
-      visit(Map::cast(slot).prototype());
-    } else {
-      visit(slot);
-    }
-  }
+  for (Handle<Object> root : roots) add(*root);
   while (!worklist.empty()) {
     Handle<JSReceiver> receiver = worklist.back();
     worklist.pop_back();
-    visit(receiver->map().prototype());
+    add(receiver->map().prototype());
     if (receiver->IsJSFunction()) {
       JSFunction function = JSFunction::cast(*receiver);
       if (function.has_prototype_slot() && function.has_prototype()) {
-        visit(function.prototype());
+        add(function.prototype());
       }
     }
     if (!receiver->IsJSObject() || receiver->IsJSGlobalProxy()) continue;
     Handle<FixedArray> keys =
-        KeyAccumulator::GetKeys(isolate(), receiver, KeyCollectionMode::kOwnOnly,
+        KeyAccumulator::GetKeys(isolate, receiver, KeyCollectionMode::kOwnOnly,
                                 ALL_PROPERTIES, GetKeysConversion::kKeepNumbers,
                                 /*is_for_in=*/false, /*skip_indices=*/true)
             .ToHandleChecked();
     for (int i = 0; i < keys->length(); i++) {
-      Handle<Name> key(Name::cast(keys->get(i)), isolate());
-      LookupIterator it(isolate(), receiver, key, receiver,
+      Handle<Name> key(Name::cast(keys->get(i)), isolate);
+      LookupIterator it(isolate, receiver, key, receiver,
                         LookupIterator::OWN_SKIP_INTERCEPTOR);
       if (it.state() == LookupIterator::DATA) {
-        visit(*it.GetDataValue());
+        add(*it.GetDataValue());
       } else if (it.state() == LookupIterator::ACCESSOR) {
         Handle<Object> accessors = it.GetAccessors();
         if (accessors->IsAccessorPair()) {
-          visit(AccessorPair::cast(*accessors).getter());
-          visit(AccessorPair::cast(*accessors).setter());
+          add(AccessorPair::cast(*accessors).getter());
+          add(AccessorPair::cast(*accessors).setter());
         }
       }
     }
   }
+  return objects;
+}
+
+// Adds |objects| to |native_context|'s builtin object table.
+void AddSourceDialectBuiltinObjects(
+    Isolate* isolate, Handle<NativeContext> native_context,
+    std::vector<Handle<JSReceiver>> objects) {
+  if (objects.empty()) return;
+  Object table = native_context->source_dialect_builtin_objects();
+  if (table.IsFixedArray()) {
+    FixedArray entries = FixedArray::cast(table);
+    objects.reserve(objects.size() + entries.length() / 2);
+    for (int i = 1; i < entries.length(); i += 2) {
+      objects.emplace_back(JSReceiver::cast(entries.get(i)), isolate);
+    }
+  }
+  native_context->set_source_dialect_builtin_objects(
+      *SourceDialectNewBuiltinObjects(isolate, objects));
+}
+
+}  // namespace
+
+void Genesis::CollectSourceDialectBuiltinObjects() {
+  // The objects reachable from the global object and the native context's
+  // slots.
+  std::vector<Handle<Object>> roots;
+  roots.emplace_back(native_context()->global_object(), isolate());
+  for (int i = 0; i < Context::NATIVE_CONTEXT_SLOTS; i++) {
+    roots.emplace_back(native_context()->get(i), isolate());
+  }
   native_context()->set_source_dialect_builtin_objects(
-      *SourceDialectNewBuiltinObjects(isolate(), objects));
+      *SourceDialectNewBuiltinObjects(
+          isolate(),
+          NewSourceDialectBuiltinObjects(
+              isolate(), isolate()->factory()->undefined_value(), roots)));
 }
 
 void Genesis::RecordSourceDialectGlobalObject(
     Handle<JSGlobalObject> global_object) {
-  Object table = native_context()->source_dialect_builtin_objects();
-  if (!table.IsFixedArray()) return;
-  HandleScope scope(isolate());
-  Handle<FixedArray> entries(FixedArray::cast(table), isolate());
-  std::vector<Handle<JSReceiver>> objects;
-  objects.reserve(entries->length() / 2 + 1);
-  for (int i = 1; i < entries->length(); i += 2) {
-    objects.emplace_back(JSReceiver::cast(entries->get(i)), isolate());
+  if (!native_context()->source_dialect_builtin_objects().IsFixedArray()) {
+    return;
   }
-  objects.push_back(global_object);
-  native_context()->set_source_dialect_builtin_objects(
-      *SourceDialectNewBuiltinObjects(isolate(), objects));
+  HandleScope scope(isolate());
+  AddSourceDialectBuiltinObjects(isolate(), native_context(), {global_object});
+}
+
+void Genesis::RecordSourceDialectSpecialObjects(
+    Isolate* isolate, Handle<NativeContext> native_context) {
+  Handle<Object> table(native_context->source_dialect_builtin_objects(),
+                       isolate);
+  if (!table->IsFixedArray()) return;
+  // The table was collected, or deserialized, before the WebAssembly
+  // namespace and the objects in native context slots set since were
+  // installed. Embedder objects on the global object are left out.
+  std::vector<Handle<Object>> roots;
+  roots.push_back(JSReceiver::GetDataProperty(
+      isolate, handle(native_context->global_object(), isolate),
+      isolate->factory()->InternalizeUtf8String("WebAssembly")));
+  for (int i = 0; i < Context::NATIVE_CONTEXT_SLOTS; i++) {
+    roots.emplace_back(native_context->get(i), isolate);
+  }
+  AddSourceDialectBuiltinObjects(
+      isolate, native_context,
+      NewSourceDialectBuiltinObjects(isolate, table, roots));
 }
 
 bool Genesis::ConfigureGlobalObject(

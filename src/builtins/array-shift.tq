@@ -47,7 +47,7 @@ transitioning macro GenericArrayShift(implicit context: Context)(
   // 3. If len is zero, then
   if (length == 0) {
     // a. Perform ? Set(O, "length", 0, true).
-    SetProperty(object, kLengthString, Convert<Smi>(0));
+    SetProperty(object, ArrayLikeLengthKey(object), Convert<Smi>(0));
     // b. Return undefined.
     return Undefined;
   }
@@ -87,7 +87,7 @@ transitioning macro GenericArrayShift(implicit context: Context)(
   DeleteProperty(object, length - 1, LanguageMode::kStrict);
 
   // 8. Perform ? Set(O, "length", len - 1, true).
-  SetProperty(object, kLengthString, length - 1);
+  SetProperty(object, ArrayLikeLengthKey(object), length - 1);
 
   // 9. Return first.
   return first;

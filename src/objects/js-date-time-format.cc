@@ -1579,7 +1579,9 @@ Maybe<bool> IsPropertyUndefined(Isolate* isolate, Handle<JSObject> options,
   // ii. Let value be ? Get(options, prop).
   Handle<Object> value;
   ASSIGN_RETURN_ON_EXCEPTION_VALUE(
-      isolate, value, Object::GetPropertyOrElement(isolate, options, property),
+      isolate, value,
+      Object::GetPropertyOrElement(isolate, options,
+                                   OptionKey(isolate, options, property)),
       Nothing<bool>());
   return Just(value->IsUndefined(isolate));
 }
@@ -1605,11 +1607,12 @@ Maybe<bool> CreateDefault(Isolate* isolate, Handle<JSObject> options,
   Factory* factory = isolate->factory();
   // i. Perform ? CreateDataPropertyOrThrow(options, prop, "numeric").
   for (const auto& prop : props) {
-    MAYBE_RETURN(
-        JSReceiver::CreateDataProperty(
-            isolate, options, factory->NewStringFromAsciiChecked(prop.c_str()),
-            factory->numeric_string(), Just(kThrowOnError)),
-        Nothing<bool>());
+    // Under the key the options are read under later.
+    Handle<String> property = factory->NewStringFromAsciiChecked(prop.c_str());
+    MAYBE_RETURN(JSReceiver::CreateDataProperty(
+                     isolate, options, OptionKey(isolate, options, property),
+                     factory->numeric_string(), Just(kThrowOnError)),
+                 Nothing<bool>());
   }
   return Just(true);
 }

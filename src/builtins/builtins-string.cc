@@ -13,6 +13,7 @@
 #endif
 #include "src/base/strings.h"
 #include "src/regexp/regexp-utils.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/strings/string-builder-inl.h"
 #include "src/strings/string-case.h"
 #include "src/strings/unicode-inl.h"
@@ -432,22 +433,24 @@ BUILTIN(StringRaw) {
   HandleScope scope(isolate);
   Handle<Object> templ = args.atOrUndefined(isolate, 1);
   const uint32_t argc = args.length();
-  Handle<String> raw_string =
-      isolate->factory()->NewStringFromAsciiChecked("raw");
+  Handle<String> raw_string = isolate->factory()->raw_string();
 
   Handle<Object> cooked;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, cooked,
                                      Object::ToObject(isolate, templ));
 
+  // The caller passes the strings under its spelling of raw and length.
   Handle<Object> raw;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
-      isolate, raw, Object::GetProperty(isolate, cooked, raw_string));
+      isolate, raw,
+      Object::GetProperty(isolate, cooked,
+                          SourceDialectOptionKey(isolate, cooked, raw_string)));
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, raw,
                                      Object::ToObject(isolate, raw));
   Handle<Object> raw_len;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
       isolate, raw_len,
-      Object::GetProperty(isolate, raw, isolate->factory()->length_string()));
+      Object::GetLengthFromArrayLike(isolate, Handle<JSReceiver>::cast(raw)));
 
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, raw_len,
                                      Object::ToLength(isolate, raw_len));

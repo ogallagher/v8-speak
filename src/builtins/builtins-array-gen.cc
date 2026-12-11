@@ -1427,7 +1427,7 @@ TF_BUILTIN(ArrayIteratorPrototypeNext, CodeStubAssembler) {
     // Check that the {index} is within the bounds of the {array}s "length".
     TNode<Number> length = CAST(
         CallBuiltin(Builtin::kToLength, context,
-                    GetProperty(context, array, factory()->length_string())));
+                    GetProperty(context, array, ArrayLikeLengthKey(context, array))));
     GotoIfNumberGreaterThanOrEqual(index, length, &set_done);
     StoreJSArrayIteratorNextIndex(iterator, NumberInc(index));
 
@@ -1627,7 +1627,8 @@ class ArrayFlattenAssembler : public CodeStubAssembler {
 
           // 1. Let elementLen be ? ToLength(? Get(element, "length")).
           const TNode<Number> element_length = ToLength_Inline(
-              context, GetProperty(context, element, LengthStringConstant()));
+              context, GetProperty(context, element,
+                                   ArrayLikeLengthKey(context, element)));
 
           // 2. Set targetIndex to ? FlattenIntoArray(target, element,
           //                                          elementLen, targetIndex,
@@ -1718,7 +1719,8 @@ TF_BUILTIN(ArrayPrototypeFlat, CodeStubAssembler) {
 
   // 2. Let sourceLen be ? ToLength(? Get(O, "length")).
   const TNode<Number> source_length =
-      ToLength_Inline(context, GetProperty(context, o, LengthStringConstant()));
+      ToLength_Inline(
+          context, GetProperty(context, o, ArrayLikeLengthKey(context, o)));
 
   // 3. Let depthNum be 1.
   TVARIABLE(Number, var_depth_num, SmiConstant(1));
@@ -1760,7 +1762,8 @@ TF_BUILTIN(ArrayPrototypeFlatMap, CodeStubAssembler) {
 
   // 2. Let sourceLen be ? ToLength(? Get(O, "length")).
   const TNode<Number> source_length =
-      ToLength_Inline(context, GetProperty(context, o, LengthStringConstant()));
+      ToLength_Inline(
+          context, GetProperty(context, o, ArrayLikeLengthKey(context, o)));
 
   // 3. If IsCallable(mapperFunction) is false, throw a TypeError exception.
   Label if_not_callable(this, Label::kDeferred);

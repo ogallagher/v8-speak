@@ -45,7 +45,9 @@ ProxyGetProperty(implicit context: Context)(
       target, name, receiverValue, onNonExistent);
 
   // 8. Let trapResult be ? Call(trap, handler, « target, P, Receiver »).
-  const trapResult = Call(context, trap, handler, target, name, receiverValue);
+  const trapResult = Call(
+      context, trap, handler, target,
+      SourceDialectCallbackKey(trap, target, name), receiverValue);
 
   // 9. Let targetDesc be ? target.[[GetOwnProperty]](P).
   // 10. If targetDesc is not undefined and targetDesc.[[Configurable]] is

@@ -1336,6 +1336,11 @@ extern macro SourceDialectCallerKey(implicit context: Context)(
     JSAny, AnyName): AnyName;
 extern transitioning macro SourceDialectPropertyKeyOn(
     implicit context: Context)(JSAny, JSAny, Smi): JSAny;
+extern macro SourceDialectOptionKey(implicit context: Context)(
+    JSAny, String): AnyName;
+extern macro ArrayLikeLengthKey(implicit context: Context)(JSAny): AnyName;
+extern macro SourceDialectCallbackKey(implicit context: Context)(
+    JSAny, JSAny, JSAny): JSAny;
 extern macro IsMockArrayBufferAllocatorFlag(): bool;
 extern macro HasBuiltinSubclassingFlag(): bool;
 extern macro IsPrototypeTypedArrayPrototype(implicit context: Context)(Map):
@@ -1673,7 +1678,7 @@ transitioning macro GetLengthProperty(implicit context: Context)(o: JSAny):
         goto ToLength(a.length);
       }
       case (JSAny): deferred {
-        goto ToLength(GetProperty(o, kLengthString));
+        goto ToLength(GetProperty(o, ArrayLikeLengthKey(o)));
       }
     }
   } label ToLength(length: JSAny) deferred {

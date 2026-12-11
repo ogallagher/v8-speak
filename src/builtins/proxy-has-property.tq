@@ -39,7 +39,9 @@ transitioning builtin ProxyHasProperty(implicit context: Context)(
     // 9. If booleanTrapResult is false, then (see 9.a. in
     // CheckHasTrapResult).
     // 10. Return booleanTrapResult.
-    const trapResult = Call(context, trap, handler, target, name);
+    const trapResult = Call(
+        context, trap, handler, target,
+        SourceDialectCallbackKey(trap, target, name));
     if (ToBoolean(trapResult)) {
       return True;
     }
