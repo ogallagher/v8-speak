@@ -33,6 +33,7 @@
 #include "src/objects/smi.h"
 #include "src/objects/template-objects.h"
 #include "src/parsing/parse-info.h"
+#include "src/parsing/source-dialect-names.h"
 #include "src/parsing/token.h"
 #include "src/utils/ostreams.h"
 
@@ -3630,6 +3631,20 @@ void BytecodeGenerator::BuildVariableLoad(Variable* variable,
       break;
     }
     case VariableLocation::LOOKUP: {
+      if (V8_UNLIKELY(UsesDialectLookup(variable))) {
+        RegisterAllocationScope register_scope(this);
+        RegisterList args = register_allocator()->NewRegisterList(3);
+        builder()
+            ->LoadLiteral(variable->raw_name())
+            .StoreAccumulatorInRegister(args[0]);
+        LoadSourceDialect();
+        builder()
+            ->StoreAccumulatorInRegister(args[1])
+            .LoadLiteral(Smi::FromInt(typeof_mode == TypeofMode::kInside))
+            .StoreAccumulatorInRegister(args[2])
+            .CallRuntime(Runtime::kSourceDialectLoadLookupSlot, args);
+        break;
+      }
       switch (variable->mode()) {
         case VariableMode::kDynamicLocal: {
           Variable* local_variable = variable->local_if_not_shadowed();
@@ -3826,6 +3841,25 @@ void BytecodeGenerator::BuildVariableAssignment(
       break;
     }
     case VariableLocation::LOOKUP: {
+      if (V8_UNLIKELY(UsesDialectLookup(variable))) {
+        RegisterAllocationScope register_scope(this);
+        RegisterList args = register_allocator()->NewRegisterList(4);
+        int kind = is_strict(language_mode()) ? 1
+                   : lookup_hoisting_mode == LookupHoistingMode::kLegacySloppy
+                       ? 2
+                       : 0;
+        builder()
+            ->StoreAccumulatorInRegister(args[1])
+            .LoadLiteral(variable->raw_name())
+            .StoreAccumulatorInRegister(args[0]);
+        LoadSourceDialect();
+        builder()
+            ->StoreAccumulatorInRegister(args[2])
+            .LoadLiteral(Smi::FromInt(kind))
+            .StoreAccumulatorInRegister(args[3])
+            .CallRuntime(Runtime::kSourceDialectStoreLookupSlot, args);
+        break;
+      }
       builder()->StoreLookupSlot(variable->raw_name(), language_mode(),
                                  lookup_hoisting_mode);
       break;
@@ -3973,6 +4007,36 @@ void BytecodeGenerator::BuildDialectKeyName(Register object) {
           Smi::FromInt(static_cast<int>(info()->flags().source_dialect())))
       .StoreAccumulatorInRegister(args[2])
       .CallRuntime(Runtime::kInlineSourceDialectKeyName, args);
+}
+
+bool BytecodeGenerator::UsesDialectLookup(Variable* variable) const {
+  SourceDialect source_dialect = info()->flags().source_dialect();
+  if (V8_LIKELY(source_dialect == SourceDialect::kJsEng)) return false;
+  DCHECK(variable->IsLookupSlot());
+  if (variable->mode() != VariableMode::kDynamic &&
+      variable->mode() != VariableMode::kDynamicGlobal) {
+    // A kDynamicLocal is a local, or a binding of sloppy direct eval, both
+    // under their names as written.
+    return false;
+  }
+  // Bindings that sloppy direct eval declares already have their binding
+  // names (see Scope::DeclareVariable).
+  if (variable->scope() != nullptr && variable->scope()->is_eval_scope()) {
+    return false;
+  }
+  const AstRawString* name = variable->raw_name();
+  // The binding names of "eval" and "arguments" are canonical in every
+  // dialect (see ParserBase::DialectBindingName).
+  if (name->IsPrivateName() || name == ast_string_constants()->eval_string() ||
+      name == ast_string_constants()->arguments_string()) {
+    return false;
+  }
+  return SourceDialectIsVocabularyWord(source_dialect, name);
+}
+
+void BytecodeGenerator::LoadSourceDialect() {
+  builder()->LoadLiteral(
+      Smi::FromInt(static_cast<int>(info()->flags().source_dialect())));
 }
 
 void BytecodeGenerator::BuildLoadNamedProperty(const Expression* object_expr,
@@ -5671,12 +5735,26 @@ void BytecodeGenerator::VisitCall(Call* expr) {
         // Call %LoadLookupSlotForCall to get the callee and receiver.
         RegisterList result_pair = register_allocator()->NewRegisterList(2);
         Variable* variable = callee_expr->AsVariableProxy()->var();
+        if (V8_UNLIKELY(UsesDialectLookup(variable))) {
+          RegisterList lookup_args = register_allocator()->NewRegisterList(2);
+          builder()
+              ->LoadLiteral(variable->raw_name())
+              .StoreAccumulatorInRegister(lookup_args[0]);
+          LoadSourceDialect();
+          builder()
+              ->StoreAccumulatorInRegister(lookup_args[1])
+              .CallRuntimeForPair(
+                  Runtime::kSourceDialectLoadLookupSlotForCall, lookup_args,
+                  result_pair);
+        } else {
+          builder()
+              ->LoadLiteral(variable->raw_name())
+              .StoreAccumulatorInRegister(name)
+              .CallRuntimeForPair(Runtime::kLoadLookupSlotForCall, name,
+                                  result_pair);
+        }
         builder()
-            ->LoadLiteral(variable->raw_name())
-            .StoreAccumulatorInRegister(name)
-            .CallRuntimeForPair(Runtime::kLoadLookupSlotForCall, name,
-                                result_pair)
-            .MoveRegister(result_pair[0], callee)
+            ->MoveRegister(result_pair[0], callee)
             .MoveRegister(result_pair[1], receiver);
       }
       break;
@@ -6183,6 +6261,17 @@ void BytecodeGenerator::VisitDelete(UnaryOperation* unary) {
       // that knows how to deal with ScriptContexts as well as global
       // object properties.
       case VariableLocation::LOOKUP: {
+        if (V8_UNLIKELY(UsesDialectLookup(variable))) {
+          RegisterList args = register_allocator()->NewRegisterList(2);
+          builder()
+              ->LoadLiteral(variable->raw_name())
+              .StoreAccumulatorInRegister(args[0]);
+          LoadSourceDialect();
+          builder()
+              ->StoreAccumulatorInRegister(args[1])
+              .CallRuntime(Runtime::kSourceDialectDeleteLookupSlot, args);
+          break;
+        }
         Register name_reg = register_allocator()->NewRegister();
         builder()
             ->LoadLiteral(variable->raw_name())

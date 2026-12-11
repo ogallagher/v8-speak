@@ -15,6 +15,8 @@
 namespace v8 {
 namespace internal {
 
+enum class SourceDialect : uint8_t;
+
 class JSGlobalObject;
 class JSGlobalProxy;
 class MicrotaskQueue;
@@ -688,6 +690,22 @@ class Context : public TorqueGeneratedContext<Context, HeapObject> {
                                InitializationFlag* init_flag,
                                VariableMode* variable_mode,
                                bool* is_sloppy_function_name = nullptr);
+
+  // Like the above, for |name| as written in |source_dialect| code. Each
+  // holder on the chain has the binding under its own key: the subject of a
+  // with under the property key that |name| stands for on it (see
+  // SourceDialectResolveKey), the global object and script contexts under the
+  // global name of |name| (see SourceDialectGlobalName), and other contexts
+  // and extension objects under |name|. Sets |*key| to the key under which the
+  // binding was found, or to the global name if there is none.
+  static Handle<Object> Lookup(Handle<Context> context, Handle<String> name,
+                               ContextLookupFlags flags, int* index,
+                               PropertyAttributes* attributes,
+                               InitializationFlag* init_flag,
+                               VariableMode* variable_mode,
+                               bool* is_sloppy_function_name,
+                               SourceDialect source_dialect,
+                               Handle<String>* key);
 
   static inline int FunctionMapIndex(LanguageMode language_mode,
                                      FunctionKind kind, bool has_shared_name);

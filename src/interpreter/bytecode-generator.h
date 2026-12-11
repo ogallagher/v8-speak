@@ -281,6 +281,13 @@ class BytecodeGenerator final : public AstVisitor<BytecodeGenerator> {
   // string that shows it to the source dialect (Runtime_SourceDialectKeyName),
   // if the dialect is not js-eng.
   void BuildDialectKeyName(Register object);
+  // Whether dynamic lookups of |variable| (in a with block, or where sloppy
+  // direct eval can declare it) use the Runtime_SourceDialect*LookupSlot
+  // functions, because it is a vocabulary word of the source dialect, which
+  // each holder on the context chain has under its own key.
+  bool UsesDialectLookup(Variable* variable) const;
+  // Loads the source dialect into the accumulator, as a Smi.
+  void LoadSourceDialect();
 
   void BuildLoadNamedProperty(const Expression* object_expr, Register object,
                               const AstRawString* name);

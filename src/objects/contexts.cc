@@ -10,6 +10,7 @@
 #include "src/init/bootstrapper.h"
 #include "src/objects/module-inl.h"
 #include "src/objects/string-set-inl.h"
+#include "src/parsing/source-dialect-view.h"
 
 namespace v8 {
 namespace internal {
@@ -200,7 +201,27 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
                                InitializationFlag* init_flag,
                                VariableMode* variable_mode,
                                bool* is_sloppy_function_name) {
+  return Lookup(context, name, flags, index, attributes, init_flag,
+                variable_mode, is_sloppy_function_name, SourceDialect::kJsEng,
+                nullptr);
+}
+
+Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
+                               ContextLookupFlags flags, int* index,
+                               PropertyAttributes* attributes,
+                               InitializationFlag* init_flag,
+                               VariableMode* variable_mode,
+                               bool* is_sloppy_function_name,
+                               SourceDialect source_dialect,
+                               Handle<String>* key) {
   Isolate* isolate = context->GetIsolate();
+  // In dialect code, global and script context bindings have the name's global
+  // name, and properties of with subjects the key it stands for on them.
+  const bool in_dialect = source_dialect != SourceDialect::kJsEng;
+  Handle<String> global_name =
+      in_dialect ? SourceDialectGlobalName(isolate, name, source_dialect)
+                 : name;
+  if (key != nullptr) *key = global_name;
 
   bool follow_context_chain = (flags & FOLLOW_CONTEXT_CHAIN) != 0;
   bool has_seen_debug_evaluate_context = false;
@@ -235,6 +256,15 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
          context->IsFunctionContext() || context->IsBlockContext()) &&
         context->has_extension() && !context->extension_receiver().is_null()) {
       Handle<JSReceiver> object(context->extension_receiver(), isolate);
+      Handle<String> object_key = name;
+      if (V8_UNLIKELY(in_dialect)) {
+        if (context->IsNativeContext()) {
+          object_key = global_name;
+        } else if (context->IsWithContext()) {
+          object_key = Handle<String>::cast(SourceDialectResolveKey(
+              isolate, object, name, source_dialect));
+        }
+      }
 
       if (context->IsNativeContext()) {
         DisallowGarbageCollection no_gc;
@@ -245,7 +275,7 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
         ScriptContextTable script_contexts =
             context->global_object().native_context().script_context_table();
         VariableLookupResult r;
-        if (script_contexts.Lookup(name, &r)) {
+        if (script_contexts.Lookup(object_key, &r)) {
           Context script_context = script_contexts.get_context(r.context_index);
           if (v8_flags.trace_contexts) {
             PrintF("=> found property in script context %d: %p\n",
@@ -256,6 +286,7 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
           *variable_mode = r.mode;
           *init_flag = r.init_flag;
           *attributes = GetAttributesForMode(r.mode);
+          if (key != nullptr) *key = object_key;
           return handle(script_context, isolate);
         }
       }
@@ -266,7 +297,7 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
       Maybe<PropertyAttributes> maybe = Nothing<PropertyAttributes>();
       if ((flags & FOLLOW_PROTOTYPE_CHAIN) == 0 ||
           object->IsJSContextExtensionObject()) {
-        maybe = JSReceiver::GetOwnPropertyAttributes(object, name);
+        maybe = JSReceiver::GetOwnPropertyAttributes(object, object_key);
       } else {
         // A with context will never bind "this", but debug-eval may look into
         // a with context when resolving "this". Other synthetic variables such
@@ -278,7 +309,7 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
         if (ScopeInfo::VariableIsSynthetic(*name)) {
           maybe = Just(ABSENT);
         } else {
-          LookupIterator it(isolate, object, name, object);
+          LookupIterator it(isolate, object, object_key, object);
           Maybe<bool> found = UnscopableLookup(&it, context->IsWithContext());
           if (found.IsNothing()) {
             maybe = Nothing<PropertyAttributes>();
@@ -300,6 +331,7 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
           PrintF("=> found property in context object %p\n",
                  reinterpret_cast<void*>(object->ptr()));
         }
+        if (key != nullptr) *key = object_key;
         return object;
       }
     }
@@ -313,7 +345,9 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
       // for the context index.
       ScopeInfo scope_info = context->scope_info();
       VariableLookupResult lookup_result;
-      int slot_index = scope_info.ContextSlotIndex(name, &lookup_result);
+      Handle<String> slot_name =
+          context->IsScriptContext() ? global_name : name;
+      int slot_index = scope_info.ContextSlotIndex(slot_name, &lookup_result);
       DCHECK(slot_index < 0 || slot_index >= MIN_CONTEXT_SLOTS);
       if (slot_index >= 0) {
         // Re-direct lookup to the ScriptContextTable in case we find a hole in
@@ -335,6 +369,7 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
         *variable_mode = lookup_result.mode;
         *init_flag = lookup_result.init_flag;
         *attributes = GetAttributesForMode(lookup_result.mode);
+        if (key != nullptr) *key = slot_name;
         return context;
       }
 
@@ -356,6 +391,7 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
               is_sloppy(scope_info.language_mode())) {
             *is_sloppy_function_name = true;
           }
+          if (key != nullptr) *key = name;
           return context;
         }
       }
@@ -378,6 +414,7 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
                             cell_index) == SourceTextModuleDescriptor::kExport
                             ? GetAttributesForMode(mode)
                             : READ_ONLY;
+          if (key != nullptr) *key = name;
           return handle(context->module(), isolate);
         }
       }
@@ -392,6 +429,7 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
         Maybe<bool> found = JSReceiver::HasProperty(&it);
         if (found.FromMaybe(false)) {
           *attributes = NONE;
+          if (key != nullptr) *key = name;
           return extension;
         }
       }
@@ -402,7 +440,8 @@ Handle<Object> Context::Lookup(Handle<Context> context, Handle<String> name,
         Handle<Context> wrapped_context(Context::cast(obj), isolate);
         Handle<Object> result =
             Context::Lookup(wrapped_context, name, DONT_FOLLOW_CHAINS, index,
-                            attributes, init_flag, variable_mode);
+                            attributes, init_flag, variable_mode, nullptr,
+                            source_dialect, key);
         if (!result.is_null()) return result;
       }
     }

@@ -286,6 +286,13 @@ V8_EXPORT_PRIVATE Handle<Object> SourceDialectResolveKey(
     Isolate* isolate, Handle<Object> receiver, Handle<Object> key,
     SourceDialect source_dialect);
 
+// Returns the binding name that |name|, written in |source_dialect| code,
+// has where it resolves to the global scope: the global name of a builtin
+// global (as DeclarationScope::RecordDialectGlobalName records it), and |name|
+// otherwise.
+V8_EXPORT_PRIVATE Handle<String> SourceDialectGlobalName(
+    Isolate* isolate, Handle<String> name, SourceDialect source_dialect);
+
 // Returns the key cache's result for |key| written in |source_dialect| code
 // on receivers with |map|, or an Object whose address is kNullAddress if the
 // cache has no valid entry for them. Safe to call from compiler threads.

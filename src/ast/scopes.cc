@@ -1308,6 +1308,13 @@ void DeclarationScope::ApplyDialectGlobalNames() {
   DCHECK(is_script_scope());
   if (V8_LIKELY(dialect_globals_ == nullptr)) return;
   for (auto& [var, global_name] : dialect_globals_->renames) {
+    // Lookups that sloppy direct eval can shadow keep the name as written; in
+    // dialect code, the lookup gives the global object its global name (see
+    // BytecodeGenerator::UsesDialectLookup). A variable that a deserialized
+    // scope caches for a global becomes one when such a lookup reuses it.
+    if (var->IsLookupSlot() && var->mode() == VariableMode::kDynamicGlobal) {
+      continue;
+    }
     var->set_raw_name(global_name);
   }
   dialect_globals_->renames.clear();
@@ -2352,8 +2359,8 @@ Variable* Scope::LookupSloppyEval(VariableProxy* proxy, Scope* scope,
   // script scope are always dynamic.
   if (var->IsGlobalObjectProperty()) {
     Scope* target = cache_scope == nullptr ? scope : cache_scope;
+    // The name stays as written (see ApplyDialectGlobalNames).
     var = target->NonLocal(proxy->raw_name(), VariableMode::kDynamicGlobal);
-    scope->GetScriptScope()->RenameToDialectGlobalName(var, proxy->raw_name());
   }
 
   if (var->is_dynamic()) return var;

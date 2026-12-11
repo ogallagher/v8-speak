@@ -14,6 +14,7 @@
 #include "src/heap/heap-inl.h"  // For ToBoolean. TODO(jkummerow): Drop.
 #include "src/objects/arguments-inl.h"
 #include "src/objects/smi.h"
+#include "src/parsing/source-dialect.h"
 #include "src/runtime/runtime-utils.h"
 
 namespace v8 {
@@ -625,18 +626,19 @@ RUNTIME_FUNCTION(Runtime_PushBlockContext) {
 }
 
 
-RUNTIME_FUNCTION(Runtime_DeleteLookupSlot) {
-  HandleScope scope(isolate);
-  DCHECK_EQ(1, args.length());
-  Handle<String> name = args.at<String>(0);
+namespace {
 
+Object DeleteLookupSlot(Isolate* isolate, Handle<String> name,
+                        SourceDialect source_dialect) {
   int index;
   PropertyAttributes attributes;
   InitializationFlag flag;
   VariableMode mode;
+  Handle<String> key = name;
   Handle<Context> context(isolate->context(), isolate);
-  Handle<Object> holder = Context::Lookup(context, name, FOLLOW_CHAINS, &index,
-                                          &attributes, &flag, &mode);
+  Handle<Object> holder =
+      Context::Lookup(context, name, FOLLOW_CHAINS, &index, &attributes, &flag,
+                      &mode, nullptr, source_dialect, &key);
 
   // If the slot was not found the result is true.
   if (holder.is_null()) {
@@ -656,24 +658,45 @@ RUNTIME_FUNCTION(Runtime_DeleteLookupSlot) {
   // the global object, or the subject of a with.  Try to delete it
   // (respecting DONT_DELETE).
   Handle<JSReceiver> object = Handle<JSReceiver>::cast(holder);
-  Maybe<bool> result = JSReceiver::DeleteProperty(object, name);
+  Maybe<bool> result = JSReceiver::DeleteProperty(object, key);
   MAYBE_RETURN(result, ReadOnlyRoots(isolate).exception());
   return isolate->heap()->ToBoolean(result.FromJust());
+}
+
+}  // namespace
+
+RUNTIME_FUNCTION(Runtime_DeleteLookupSlot) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(1, args.length());
+  Handle<String> name = args.at<String>(0);
+  return DeleteLookupSlot(isolate, name, SourceDialect::kJsEng);
+}
+
+RUNTIME_FUNCTION(Runtime_SourceDialectDeleteLookupSlot) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(2, args.length());
+  Handle<String> name = args.at<String>(0);
+  SourceDialect source_dialect =
+      static_cast<SourceDialect>(args.smi_value_at(1));
+  return DeleteLookupSlot(isolate, name, source_dialect);
 }
 
 
 namespace {
 
-MaybeHandle<Object> LoadLookupSlot(Isolate* isolate, Handle<String> name,
-                                   ShouldThrow should_throw,
-                                   Handle<Object>* receiver_return = nullptr) {
+MaybeHandle<Object> LoadLookupSlot(
+    Isolate* isolate, Handle<String> name, ShouldThrow should_throw,
+    Handle<Object>* receiver_return = nullptr,
+    SourceDialect source_dialect = SourceDialect::kJsEng) {
   int index;
   PropertyAttributes attributes;
   InitializationFlag flag;
   VariableMode mode;
+  Handle<String> key = name;
   Handle<Context> context(isolate->context(), isolate);
-  Handle<Object> holder = Context::Lookup(context, name, FOLLOW_CHAINS, &index,
-                                          &attributes, &flag, &mode);
+  Handle<Object> holder =
+      Context::Lookup(context, name, FOLLOW_CHAINS, &index, &attributes, &flag,
+                      &mode, nullptr, source_dialect, &key);
   if (isolate->has_pending_exception()) return MaybeHandle<Object>();
 
   if (!holder.is_null() && holder->IsSourceTextModule()) {
@@ -707,7 +730,7 @@ MaybeHandle<Object> LoadLookupSlot(Isolate* isolate, Handle<String> name,
     // GetProperty function.
     Handle<Object> value;
     ASSIGN_RETURN_ON_EXCEPTION(
-        isolate, value, Object::GetProperty(isolate, holder, name), Object);
+        isolate, value, Object::GetProperty(isolate, holder, key), Object);
     if (receiver_return) {
       *receiver_return =
           (holder->IsJSGlobalObject() || holder->IsJSContextExtensionObject())
@@ -760,21 +783,54 @@ RUNTIME_FUNCTION_RETURN_PAIR(Runtime_LoadLookupSlotForCall) {
   return MakePair(*value, *receiver);
 }
 
+// Dynamic lookups of names written in dialect code: LoadLookupSlot,
+// LoadLookupSlotInsideTypeof, LoadLookupSlotForCall, the StoreLookupSlot
+// variants and DeleteLookupSlot, each holder on the context chain having the
+// binding under its own key (see Context::Lookup).
+RUNTIME_FUNCTION(Runtime_SourceDialectLoadLookupSlot) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(3, args.length());
+  Handle<String> name = args.at<String>(0);
+  SourceDialect source_dialect =
+      static_cast<SourceDialect>(args.smi_value_at(1));
+  ShouldThrow should_throw =
+      args.smi_value_at(2) == 0 ? kThrowOnError : kDontThrow;
+  RETURN_RESULT_OR_FAILURE(isolate, LoadLookupSlot(isolate, name, should_throw,
+                                                   nullptr, source_dialect));
+}
+
+RUNTIME_FUNCTION_RETURN_PAIR(Runtime_SourceDialectLoadLookupSlotForCall) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(2, args.length());
+  Handle<String> name = args.at<String>(0);
+  SourceDialect source_dialect =
+      static_cast<SourceDialect>(args.smi_value_at(1));
+  Handle<Object> value;
+  Handle<Object> receiver;
+  ASSIGN_RETURN_ON_EXCEPTION_VALUE(
+      isolate, value,
+      LoadLookupSlot(isolate, name, kThrowOnError, &receiver, source_dialect),
+      MakePair(ReadOnlyRoots(isolate).exception(), Object()));
+  return MakePair(*value, *receiver);
+}
+
 
 namespace {
 
 MaybeHandle<Object> StoreLookupSlot(
     Isolate* isolate, Handle<Context> context, Handle<String> name,
     Handle<Object> value, LanguageMode language_mode,
-    ContextLookupFlags context_lookup_flags = FOLLOW_CHAINS) {
+    ContextLookupFlags context_lookup_flags = FOLLOW_CHAINS,
+    SourceDialect source_dialect = SourceDialect::kJsEng) {
   int index;
   PropertyAttributes attributes;
   InitializationFlag flag;
   VariableMode mode;
   bool is_sloppy_function_name;
-  Handle<Object> holder =
-      Context::Lookup(context, name, context_lookup_flags, &index, &attributes,
-                      &flag, &mode, &is_sloppy_function_name);
+  Handle<String> key = name;
+  Handle<Object> holder = Context::Lookup(
+      context, name, context_lookup_flags, &index, &attributes, &flag, &mode,
+      &is_sloppy_function_name, source_dialect, &key);
   if (holder.is_null()) {
     // In case of JSProxy, an exception might have been thrown.
     if (isolate->has_pending_exception()) return MaybeHandle<Object>();
@@ -822,7 +878,7 @@ MaybeHandle<Object> StoreLookupSlot(
   }
 
   ASSIGN_RETURN_ON_EXCEPTION(isolate, value,
-                             Object::SetProperty(isolate, object, name, value),
+                             Object::SetProperty(isolate, object, key, value),
                              Object);
   return value;
 }
@@ -866,6 +922,32 @@ RUNTIME_FUNCTION(Runtime_StoreLookupSlot_SloppyHoisting) {
   RETURN_RESULT_OR_FAILURE(
       isolate, StoreLookupSlot(isolate, declaration_context, name, value,
                                LanguageMode::kSloppy, lookup_flags));
+}
+
+// Arguments: name, value, dialect, and the kind of store: 0 for sloppy, 1 for
+// strict, 2 for sloppy hoisting (see the StoreLookupSlot variants above).
+RUNTIME_FUNCTION(Runtime_SourceDialectStoreLookupSlot) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(4, args.length());
+  Handle<String> name = args.at<String>(0);
+  Handle<Object> value = args.at(1);
+  SourceDialect source_dialect =
+      static_cast<SourceDialect>(args.smi_value_at(2));
+  int kind = args.smi_value_at(3);
+  if (kind == 2) {
+    Handle<Context> declaration_context(
+        isolate->context().declaration_context(), isolate);
+    RETURN_RESULT_OR_FAILURE(
+        isolate, StoreLookupSlot(isolate, declaration_context, name, value,
+                                 LanguageMode::kSloppy, DONT_FOLLOW_CHAINS,
+                                 source_dialect));
+  }
+  Handle<Context> context(isolate->context(), isolate);
+  RETURN_RESULT_OR_FAILURE(
+      isolate, StoreLookupSlot(
+                   isolate, context, name, value,
+                   kind == 1 ? LanguageMode::kStrict : LanguageMode::kSloppy,
+                   FOLLOW_CHAINS, source_dialect));
 }
 
 RUNTIME_FUNCTION(Runtime_StoreGlobalNoHoleCheckForReplLetOrConst) {

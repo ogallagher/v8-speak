@@ -490,6 +490,18 @@ Handle<Object> SourceDialectResolveKey(Isolate* isolate,
   return result;
 }
 
+Handle<String> SourceDialectGlobalName(Isolate* isolate, Handle<String> name,
+                                       SourceDialect source_dialect) {
+  name = isolate->factory()->InternalizeString(name);
+  if (source_dialect == SourceDialect::kJsEng) return name;
+  WrittenKey written_key;
+  if (!LookupWrittenKey(isolate, name, source_dialect, &written_key) ||
+      (written_key.categories & kCoreIdentifierGlobal) == 0) {
+    return name;
+  }
+  return written_key.core_key;
+}
+
 Object SourceDialectLookupKeyCache(Isolate* isolate, Map map, String key,
                                    SourceDialect source_dialect) {
   DisallowGarbageCollection no_gc;

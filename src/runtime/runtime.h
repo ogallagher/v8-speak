@@ -447,6 +447,9 @@ namespace internal {
   F(PushBlockContext, 1, 1)                        \
   F(PushCatchContext, 2, 1)                        \
   F(PushWithContext, 2, 1)                         \
+  F(SourceDialectDeleteLookupSlot, 2, 1)           \
+  F(SourceDialectLoadLookupSlot, 3, 1)             \
+  F(SourceDialectStoreLookupSlot, 4, 1)            \
   F(StoreGlobalNoHoleCheckForReplLetOrConst, 2, 1) \
   F(StoreLookupSlot_Sloppy, 2, 1)                  \
   F(StoreLookupSlot_SloppyHoisting, 2, 1)          \
@@ -699,7 +702,8 @@ namespace internal {
 
 #define FOR_EACH_INTRINSIC_RETURN_PAIR_IMPL(F, I) \
   F(DebugBreakOnBytecode, 1, 2)                   \
-  F(LoadLookupSlotForCall, 1, 2)
+  F(LoadLookupSlotForCall, 1, 2)                  \
+  F(SourceDialectLoadLookupSlotForCall, 2, 2)
 
 // Most intrinsics are implemented in the runtime/ directory, but ICs are
 // implemented in ic.cc for now.

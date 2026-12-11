@@ -555,6 +555,86 @@ clase extiende nulo { pega() {} }]
   check();
 }
 
+// Names in with blocks: the subject of a with is a receiver, where a word
+// stands for a core name if the object has it, and the global scope beyond it
+// keeps its global names.
+{
+  const [lee, ponLongitud, ponValor, llama, borra] = evalWithDialect('js-spa', `
+[función (o) { con (o) devuelve [longitud, tipode Arreglo, materializaEnt('7')]; },
+ función (o) { con (o) longitud = 0; },
+ función (o) { con (o) valor = 1; },
+ función (o) { con (o) devuelve aCadena(); },
+ función (o) { con (o) devuelve borra longitud; }]
+`);
+  // Array.prototype.length; Array and parseInt from the global object.
+  assertEquals([2, 'function', 7], lee([1, 2]));
+  // Plain data, as written.
+  assertEquals([5, 'function', 7], lee({longitud: 5}));
+  assertEquals([5, 'number', 7], lee({longitud: 5, Arreglo: 1}));
+  // A key equal to the global name is not the binding the word stands for.
+  assertEquals([5, 'function', 7], lee({longitud: 5, Array: 1}));
+  // Unscopable properties are skipped.
+  const conValores = evalWithDialect('js-spa', `
+(o) => { con (o) devuelve tipode valores; }
+`);
+  assertEquals('undefined', conValores([]));
+  assertEquals('number', conValores({valores: 1}));
+
+  const a = [1, 2, 3];
+  ponLongitud(a);
+  assertEquals([], a);
+  const datos = {longitud: 5};
+  ponLongitud(datos);
+  assertEquals({longitud: 0}, datos);
+  // Protocol names are core on every object.
+  const resultado = {value: 0};
+  ponValor(resultado);
+  assertEquals({value: 1}, resultado);
+  // Calls take the subject as receiver.
+  assertEquals('1,2', llama([1, 2]));
+  assertEquals('aquí', llama({toString() { return 'aquí'; }}));
+  // Array length is not configurable.
+  assertFalse(borra([1]));
+  const borrable = {longitud: 1};
+  assertTrue(borra(borrable));
+  assertEquals({}, borrable);
+
+  // In every tier.
+  const check = () => {
+    assertEquals([2, 'function', 7], lee([1, 2]));
+    assertEquals([5, 'function', 7], lee({longitud: 5, Array: 1}));
+    assertEquals('1,2', llama([1, 2]));
+  };
+  for (const f of [lee, llama]) %PrepareFunctionForOptimization(f);
+  check();
+  for (const f of [lee, llama]) %CompileBaseline(f);
+  check();
+  for (const f of [lee, llama]) %OptimizeMaglevOnNextCall(f);
+  check();
+  for (const f of [lee, llama]) %OptimizeFunctionOnNextCall(f);
+  check();
+}
+
+// Bindings that sloppy direct eval declares shadow builtin globals under their
+// names as written, like other local bindings.
+{
+  const [sombra, deEval, asigna, sinSombra] = evalWithDialect('js-spa', `
+[función () {
+   eval('var Arreglo = 1');
+   devuelve [Arreglo, tipode Arreglo, materializaEnt('7')];
+ },
+ función () { eval('var Arreglo = 2'); devuelve eval('Arreglo'); },
+ función () { eval('var Arreglo'); Arreglo = 3; devuelve Arreglo; },
+ función () { eval(''); devuelve [Arreglo, esteGlobal]; }]
+`);
+  assertEquals([1, 'number', 7], sombra());
+  assertEquals(2, deEval());
+  assertEquals(3, asigna());
+  assertEquals([Array, globalThis], sinSombra());
+  assertSame(Array, globalThis.Array);
+  assertFalse(globalThis.hasOwnProperty('Arreglo'));
+}
+
 // Lazily compiled inner functions resolve names the same way as their outer
 // functions.
 assertTemplateResultsForDialects([
