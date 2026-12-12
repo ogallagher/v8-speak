@@ -612,6 +612,32 @@ class V8_EXPORT_PRIVATE Parser : public NON_EXPORTED_BASE(ParserBase<Parser>) {
     return key;
   }
 
+  // Applies the property key view to a computed key that is a constant
+  // string, as in {['valor']: 1}, {['longitud']: l} = a and
+  // clase { ['pega']() {} }: as for the key written without brackets,
+  // |categories| convert, and other vocabulary words are dialect names, which
+  // the generated code resolves like keys computed at runtime.
+  // Sets |*written| to the name as written of a key that is a dialect name,
+  // which names its function.
+  V8_INLINE Expression* ViewComputedKey(Expression* key, uint8_t categories,
+                                        const AstRawString** written) {
+    if (V8_LIKELY(scanner()->source_dialect() == SourceDialect::kJsEng)) {
+      return key;
+    }
+    Literal* literal = key->AsLiteral();
+    if (literal == nullptr || !literal->IsString()) return key;
+    const AstRawString* name = literal->AsRawString();
+    const AstRawString* viewed = DialectPropertyKey(name, categories);
+    if (viewed != name) {
+      return factory()->NewStringLiteral(viewed, key->position());
+    }
+    if (IsDialectNameKey(name, viewed)) {
+      literal->set_is_dialect_name();
+      *written = name;
+    }
+    return key;
+  }
+
   // Returns the name as written of the identifier just parsed, in dialect
   // code, where its binding name may differ; see SetFunctionNameAsWritten.
   V8_INLINE const AstRawString* WrittenIdentifier() {

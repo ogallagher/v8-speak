@@ -266,10 +266,16 @@ bool IsResultProperty(Isolate* isolate, Handle<JSReceiver> holder,
 bool IsEngineDefinedByKind(Isolate* isolate, Handle<JSReceiver> holder,
                            Handle<String> name, uint8_t categories,
                            LookupIterator* it) {
+  // Module namespace entries are exports, as written, except the default
+  // export, whose name the language defines.
+  if (holder->IsJSModuleNamespace()) {
+    return it->state() == LookupIterator::ACCESSOR &&
+           (categories & kCoreIdentifierModule);
+  }
   // Native accessors: function name and length, array and string length,
-  // error stack. Module namespace entries are user exports.
+  // error stack.
   if (it->state() == LookupIterator::ACCESSOR &&
-      it->GetAccessors()->IsAccessorInfo() && !holder->IsJSModuleNamespace()) {
+      it->GetAccessors()->IsAccessorInfo()) {
     return true;
   }
   // Properties of functions.
@@ -1510,7 +1516,6 @@ Handle<Name> SourceDialectMemberFunctionName(Isolate* isolate,
 }
 
 void SourceDialectNoteResult(Isolate* isolate, Handle<JSObject> result) {
-  if (Protectors::IsJsEngOnlyIntact(isolate)) return;
   Handle<Symbol> marker;
   Object symbol = isolate->heap()->source_dialect_result_symbol();
   if (symbol.IsSymbol()) {
@@ -1519,9 +1524,11 @@ void SourceDialectNoteResult(Isolate* isolate, Handle<JSObject> result) {
     marker = isolate->factory()->NewPrivateSymbol();
     isolate->heap()->SetSourceDialectResultSymbol(*marker);
   }
-  // Private symbols are not property keys that code can see.
+  // Private symbols are not property keys that code can see. The attributes
+  // are those of NoteSourceDialectResult in Torque, so results share the
+  // marker's map transition.
   JSObject::AddProperty(isolate, result, marker,
-                        isolate->factory()->true_value(), DONT_ENUM);
+                        isolate->factory()->true_value(), NONE);
 }
 
 MaybeHandle<Object> SourceDialectCheckedCallerKey(Isolate* isolate,

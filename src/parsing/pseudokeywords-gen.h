@@ -17,6 +17,7 @@ namespace internal {
 enum class PseudoKeywordName : uint8_t {
   kArguments,
   kAs,
+  kAssert,
   kConstructor,
   kEval,
   kFrom,
@@ -26,7 +27,7 @@ enum class PseudoKeywordName : uint8_t {
   kTarget,
 };
 
-constexpr size_t kPseudoKeywordNameCount = 9;
+constexpr size_t kPseudoKeywordNameCount = 10;
 
 class JsEngPseudoKeywordNameMap {
  public:
@@ -36,6 +37,8 @@ class JsEngPseudoKeywordNameMap {
         return "arguments";
       case PseudoKeywordName::kAs:
         return "as";
+      case PseudoKeywordName::kAssert:
+        return "assert";
       case PseudoKeywordName::kConstructor:
         return "constructor";
       case PseudoKeywordName::kEval:
@@ -63,6 +66,8 @@ class JsSpaPseudoKeywordNameMap {
         return "argumentos";
       case PseudoKeywordName::kAs:
         return "como";
+      case PseudoKeywordName::kAssert:
+        return "afirma";
       case PseudoKeywordName::kConstructor:
         return "constructor";
       case PseudoKeywordName::kEval:

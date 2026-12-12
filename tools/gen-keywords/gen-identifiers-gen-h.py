@@ -56,9 +56,11 @@ CANONICAL_DIALECT = "js-eng"
 # Pseudokeywords that are also core names. The parser treats each as one name,
 # so its core identifier spelling must equal its pseudokeyword spelling.
 # Pseudokeywords such as from and of are syntax, unrelated to the properties
-# of the same name.
+# of the same name; assert, the import attributes keyword, is the key of the
+# dynamic import() option that holds the same attributes.
 CORE_NAME_PSEUDOKEYWORDS = {
     "arguments": "PseudoKeywordName::kArguments",
+    "assert": "PseudoKeywordName::kAssert",
     "constructor": "PseudoKeywordName::kConstructor",
     "eval": "PseudoKeywordName::kEval",
     "__proto__": "PseudoKeywordName::kProto",

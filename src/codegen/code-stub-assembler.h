@@ -2588,6 +2588,11 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
                                         TNode<Name> key) {
     return SourceDialectCallerKey(context, receiver, key, true);
   }
+  // The private symbol that marks the objects builtins return as results (see
+  // SourceDialectNoteResult), or undefined until the first result is marked.
+  TNode<HeapObject> SourceDialectResultSymbol() {
+    return CAST(CodeAssembler::LoadRoot(RootIndex::kSourceDialectResultSymbol));
+  }
   // Goes to |if_collidable| if |object| has dictionary properties flagged by
   // SourceDialectNoteCollidableKey.
   void GotoIfSourceDialectCollidable(TNode<HeapObject> object, TNode<Map> map,

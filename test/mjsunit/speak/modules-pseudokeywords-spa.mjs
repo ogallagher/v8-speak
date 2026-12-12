@@ -52,6 +52,7 @@ por (const especificador de [
   './modules-skip-pseudokeywords-spa-import-as-error.mjs',
   './modules-skip-pseudokeywords-spa-export-as-error.mjs',
   './modules-skip-pseudokeywords-spa-meta-escape-error.mjs',
+  './modules-skip-pseudokeywords-spa-assert-error.mjs',
 ]) {
   sea error;
   prueba {

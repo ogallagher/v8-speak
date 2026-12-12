@@ -424,8 +424,9 @@ V8_EXPORT_PRIVATE Handle<Name> SourceDialectMemberFunctionName(
 // result (Promise.allSettled outcomes, Intl resolvedOptions(), ...), so that
 // the properties it has now count as engine-defined (see
 // SourceDialectResolveKey): dialect code reads them through its spellings.
-// Properties that are added later are not engine-defined. Does nothing while
-// the JsEngOnly protector is intact.
+// Properties that are added later are not engine-defined. Results are marked
+// in js-eng too, since code in another dialect can receive them after its
+// first script is compiled.
 V8_EXPORT_PRIVATE void SourceDialectNoteResult(Isolate* isolate,
                                                Handle<JSObject> result);
 

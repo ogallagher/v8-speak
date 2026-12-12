@@ -1372,7 +1372,7 @@ ImportAssertions* Parser::ParseImportAssertClause() {
 
   // Assert clause is optional, and cannot be preceded by a LineTerminator.
   if (scanner()->HasLineTerminatorBeforeNext() ||
-      !CheckContextualKeyword(ast_value_factory()->assert_string())) {
+      !CheckContextualKeyword(PseudoKeywordName::kAssert)) {
     return import_assertions;
   }
 

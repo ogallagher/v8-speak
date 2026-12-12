@@ -69,6 +69,11 @@ for (let i = 0; i < 3; i++) {
     }
   }
 }
+// Objects that builtins return as their results.
+let asentadas;
+Promise.allSettled([1]).then((r) => { asentadas = r; });
+%PerformMicrotaskCheckpoint();
+const opciones = new Intl.NumberFormat('en').resolvedOptions();
 // A word that is not a core name on plain objects.
 const persona = {nombre: 'Ana'};
 
@@ -92,6 +97,10 @@ for (let i = 0; i < 2; i++) {
   assertEquals(1, Object.fromEntries([['p', 1]]).p);
   assertEquals(0, JSON.parse('{"p": 0}').p);
 }
+// Results made before are read through the dialect's spellings.
+assertEquals(['fulfilled', 'decimal'], evalWithDialect('js-spa', `
+(r, o) => [r[0].estado, o.estilo]
+`)(asentadas, opciones));
 // js-eng reads its own keys.
 assertEquals(1, g.nombre);
 assertEquals(1, datos.valor);

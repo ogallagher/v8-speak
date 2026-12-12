@@ -514,6 +514,42 @@ clase extiende nulo { pega() {} }]
                Object.getOwnPropertyNames(Nula.prototype).sort());
 }
 
+// Constant string keys in brackets are viewed as the same keys written
+// without brackets, and stay computed keys.
+{
+  const [B, o, l, leidos] = evalWithDialect('js-spa', `
+const a = [1, 2];
+const {['longitud']: l} = a;
+clase B extiende Arreglo {
+  ['pega'](x) { devuelve 'propio'; }
+  estático ['desde']() { devuelve 'estático'; }
+}
+const f = función () {};
+[B, {['valor']: 1, ['longitud']: 2, ['aCadena']() { devuelve 'cadena'; }}, l,
+ [a['longitud'], f['nombre'], 'longitud' en a]]
+`);
+  assertEquals(['constructor', 'push'],
+               Object.getOwnPropertyNames(B.prototype).sort());
+  assertEquals('propio', new B().push(1));
+  assertEquals('estático', B.from());
+  assertEquals('pega', B.prototype.push.name);
+  assertEquals('desde', B.from.name);
+  // Object literals convert language protocol and Object.prototype names, and
+  // store other words as written.
+  assertEquals(['longitud', 'toString', 'value'], Object.keys(o).sort());
+  assertEquals('cadena', String(o));
+  assertEquals(2, l);
+  assertEquals([2, 'f', true], leidos);
+  // Computed keys keep their meaning: a computed "constructor" is a method.
+  const C = evalWithDialect('js-spa', `
+(clase { ['constructor']() { devuelve 'método'; } })
+`);
+  assertEquals('método', new C().constructor());
+}
+assertThrows(() => evalWithDialect('js-spa', `
+(clase { estático ['prototipo']() {} })
+`), TypeError);
+
 // Computed class member keys are resolved like other class member names,
 // when the class is defined, from its parent. Their functions are named after
 // the keys as the class's dialect shows them.

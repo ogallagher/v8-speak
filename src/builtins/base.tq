@@ -1895,12 +1895,16 @@ extern runtime
 SourceDialectNoteResult(implicit context: Context)(JSObject): JSObject;
 }
 
-// Marks |result|, an object that a builtin created as its result, once a
-// script in a source dialect other than js-eng exists (see
+extern macro SourceDialectResultSymbol(): HeapObject;
+// Marks |result|, an object that a builtin created as its result (see
 // SourceDialectNoteResult).
-macro NoteSourceDialectResult(implicit context: Context)(result: JSObject):
-    void {
-  if (IsJsEngOnlyProtectorCellInvalid()) {
+transitioning macro NoteSourceDialectResult(implicit context: Context)(
+    result: JSObject): void {
+  // See SourceDialectNoteResult, which allocates the marker on first use.
+  try {
+    const marker = Cast<Symbol>(SourceDialectResultSymbol()) otherwise NoMarker;
+    FastCreateDataProperty(result, marker, True);
+  } label NoMarker {
     runtime::SourceDialectNoteResult(result);
   }
 }

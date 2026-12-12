@@ -1,5 +1,6 @@
 argumentos, PseudoKeywordName::kArguments
 como, PseudoKeywordName::kAs
+afirma, PseudoKeywordName::kAssert
 constructor, PseudoKeywordName::kConstructor
 eval, PseudoKeywordName::kEval
 desde, PseudoKeywordName::kFrom

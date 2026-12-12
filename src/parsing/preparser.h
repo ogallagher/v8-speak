@@ -1180,6 +1180,12 @@ class PreParser : public ParserBase<PreParser> {
     return key;
   }
 
+  V8_INLINE PreParserExpression
+  ViewComputedKey(const PreParserExpression& key, uint8_t categories,
+                  PreParserIdentifier* written) const {
+    return key;
+  }
+
   // See Parser::IsDialectNameKey. Names without a string are not dialect
   // names; the parser gives every property name a string.
   V8_INLINE bool IsDialectNameKey(const PreParserIdentifier& name,

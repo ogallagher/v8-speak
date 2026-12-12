@@ -648,7 +648,8 @@ class ParserBase {
           is_computed_name(false),
           is_private(false),
           is_static(false),
-          is_rest(false) {}
+          is_rest(false),
+          is_bracket_key(false) {}
 
     // The CoreIdentifierCategory flags of names that are core as this
     // property's key: language protocol names and Object.prototype names,
@@ -703,6 +704,9 @@ class ParserBase {
     bool is_private;
     bool is_static;
     bool is_rest;
+    // A computed key in brackets, as opposed to a dialect name that is
+    // computed only to resolve it on a receiver.
+    bool is_bracket_key;
   };
 
   void DeclareLabel(ZonePtrList<const AstRawString>** labels,
@@ -2479,7 +2483,12 @@ typename ParserBase<Impl>::ExpressionT ParserBase<Impl>::ParseProperty(
       if (prop_info->kind == ParsePropertyKind::kNotSet) {
         prop_info->ParsePropertyKindFromToken(peek());
       }
-      return expression;
+      // A constant string key is viewed as the same key written without
+      // brackets, and stays computed. A dialect name gives its function the
+      // name as written, like the key without brackets.
+      prop_info->is_bracket_key = true;
+      return impl()->ViewComputedKey(expression, prop_info->key_categories(),
+                                     &prop_info->name);
     }
 
     case Token::ELLIPSIS:
@@ -2625,7 +2634,8 @@ ParserBase<Impl>::ParseClassPropertyDefinition(ClassInfo* class_info,
       FunctionKind kind =
           MethodKindFor(prop_info->is_static, prop_info->function_flags);
 
-      if (!prop_info->is_static && impl()->IsConstructor(prop_info->name)) {
+      if (!prop_info->is_static && !prop_info->is_bracket_key &&
+          impl()->IsConstructor(prop_info->name)) {
         class_info->has_seen_constructor = true;
         kind = has_extends ? FunctionKind::kDerivedConstructor
                            : FunctionKind::kBaseConstructor;
