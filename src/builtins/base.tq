@@ -1334,6 +1334,8 @@ extern macro SourceDialectKeyOn(implicit context: Context)(
     JSAny, AnyName, Smi): AnyName;
 extern macro SourceDialectCallerKey(implicit context: Context)(
     JSAny, AnyName): AnyName;
+extern macro SourceDialectCallerOwnKey(implicit context: Context)(
+    JSAny, AnyName): AnyName;
 extern transitioning macro SourceDialectPropertyKeyOn(
     implicit context: Context)(JSAny, JSAny, Smi): JSAny;
 extern macro SourceDialectOptionKey(implicit context: Context)(

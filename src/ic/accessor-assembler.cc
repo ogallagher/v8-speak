@@ -2723,23 +2723,6 @@ void AccessorAssembler::GotoIfMaybeSourceDialectCollidableKey(
   BIND(&done);
 }
 
-void AccessorAssembler::GotoIfSourceDialectCollidable(
-    TNode<HeapObject> object, TNode<Map> map, TNode<Int32T> instance_type,
-    Label* if_collidable) {
-  if constexpr (!V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
-    Label done(this);
-    GotoIfNot(IsDictionaryMap(map), &done);
-    GotoIfNot(IsJSObjectInstanceType(instance_type), &done);
-    GotoIf(InstanceTypeEqual(instance_type, JS_GLOBAL_OBJECT_TYPE), &done);
-    TNode<NameDictionary> properties =
-        CAST(LoadSlowProperties(CAST(object)));
-    Branch(IsSetSmi(GetNameDictionaryFlags(properties),
-                    NameDictionary::MayHaveDialectCollisionsBit::kMask),
-           if_collidable, &done);
-    BIND(&done);
-  }
-}
-
 void AccessorAssembler::GenericPropertyLoad(
     TNode<HeapObject> lookup_start_object, TNode<Map> lookup_start_object_map,
     TNode<Int32T> lookup_start_object_instance_type, const LoadICParameters* p,
@@ -2912,6 +2895,14 @@ void AccessorAssembler::GenericPropertyLoad(
 
   BIND(&special_receiver);
   {
+    // Global objects may hold keys that collide between source dialects.
+    Label not_global_proxy(this);
+    GotoIfNot(InstanceTypeEqual(lookup_start_object_instance_type,
+                                JS_GLOBAL_PROXY_TYPE),
+              &not_global_proxy);
+    Branch(IsJsEngOnlyProtectorCellInvalid(), if_collidable, slow);
+    BIND(&not_global_proxy);
+
     // TODO(ishell): Consider supporting WasmObjects.
     // TODO(jkummerow): Consider supporting JSModuleNamespace.
     GotoIfNot(

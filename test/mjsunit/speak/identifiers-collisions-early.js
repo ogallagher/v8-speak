@@ -1,0 +1,61 @@
+// Flags: --allow-natives-syntax --sparkplug --maglev --no-always-turbofan
+
+// Keys that can collide between source dialects, added by js-eng code before
+// any script in another dialect is compiled, are found when the first such
+// script is compiled: accesses then collide as they would if the keys had
+// been added later (see "Core identifiers" in README.md). This test compiles
+// no other dialect until the marked point below.
+
+load('test/mjsunit/speak/dialect-case.js');
+
+// A js-spa spelling of a core name, on objects where it is core.
+function g() {}
+g.nombre = 1;
+const datos = {valor: 1};
+// Object literal boilerplates, store transitions that ICs, the generic keyed
+// store and optimized code hold, and a global under a js-spa spelling of a
+// builtin global.
+function conValor(v) {
+  return {valor: v};
+}
+const antes = conValor(1);
+conValor(2);
+function agregaValor(o, v) {
+  o.valor = v;
+  return o;
+}
+%PrepareFunctionForOptimization(agregaValor);
+agregaValor({}, 1);
+agregaValor({}, 2);
+%OptimizeFunctionOnNextCall(agregaValor);
+agregaValor({}, 3);
+assertOptimized(agregaValor);
+function agregaClave(o, k, v) {
+  o[k] = v;
+  return o;
+}
+for (let i = 0; i < 10; i++) agregaClave({}, 'p' + i, i);
+agregaClave({}, 'valor', 1);
+var materializaEnt = 3;
+// A word that is not a core name on plain objects.
+const persona = {nombre: 'Ana'};
+
+// The first script in another dialect.
+const leeNombre = evalWithDialect('js-spa', `(o) => o.nombre`);
+const leeValor = evalWithDialect('js-spa', `(o) => o.valor`);
+
+assertThrows(() => leeNombre(g), TypeError);
+assertThrows(() => leeValor(datos), TypeError);
+assertThrows(() => leeValor(antes), TypeError);
+assertThrows(() => leeValor(conValor(4)), TypeError);
+assertThrows(() => leeValor(agregaValor({}, 5)), TypeError);
+assertThrows(() => leeValor(agregaClave({}, 'valor', 6)), TypeError);
+assertThrows(() => evalWithDialect('js-spa', `materializaEnt`), TypeError);
+// js-eng reads its own keys.
+assertEquals(1, g.nombre);
+assertEquals(1, datos.valor);
+assertEquals(5, agregaValor({}, 5).valor);
+assertEquals(3, materializaEnt);
+// Words that are not core names on the object do not collide.
+assertEquals('Ana', leeNombre(persona));
+assertEquals('Ana', leeNombre({nombre: 'Ana'}));

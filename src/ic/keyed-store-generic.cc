@@ -12,6 +12,7 @@
 #include "src/objects/contexts.h"
 #include "src/objects/feedback-vector.h"
 #include "src/objects/objects-inl.h"
+#include "src/parsing/source-dialect-view.h"
 
 namespace v8 {
 namespace internal {
@@ -56,6 +57,14 @@ class KeyedStoreGenericAssembler : public AccessorAssembler {
 
   void StoreIC_NoFeedback();
 
+  // Makes stores of JavaScript code check collisions between source dialects
+  // (see SourceDialectCheckAccess) on objects that may hold keys that
+  // collide. Builtins that store keys they did not read as core names, such
+  // as Object.assign, do not.
+  void CheckSourceDialectCollisions() {
+    check_source_dialect_collisions_ = true;
+  }
+
   // Generates code for [[Set]] or [[CreateDataProperty]] operation,
   // the |unique_name| is supposed to be unique otherwise this code will
   // always go to runtime.
@@ -73,6 +82,7 @@ class KeyedStoreGenericAssembler : public AccessorAssembler {
 
  private:
   StoreMode mode_;
+  bool check_source_dialect_collisions_ = false;
 
   enum UpdateLength {
     kDontChangeLength,
@@ -191,6 +201,7 @@ class KeyedStoreGenericAssembler : public AccessorAssembler {
 
 void KeyedStoreGenericGenerator::Generate(compiler::CodeAssemblerState* state) {
   KeyedStoreGenericAssembler assembler(state, StoreMode::kSet);
+  assembler.CheckSourceDialectCollisions();
   assembler.KeyedStoreGeneric();
 }
 
@@ -202,6 +213,7 @@ void DefineKeyedOwnGenericGenerator::Generate(
 
 void StoreICNoFeedbackGenerator::Generate(compiler::CodeAssemblerState* state) {
   KeyedStoreGenericAssembler assembler(state, StoreMode::kSet);
+  assembler.CheckSourceDialectCollisions();
   assembler.StoreIC_NoFeedback();
 }
 
@@ -849,6 +861,36 @@ void KeyedStoreGenericAssembler::EmitGenericPropertyStore(
       readonly(this);
   TNode<Uint32T> bitfield3 = LoadMapBitField3(receiver_map);
   TNode<Name> name = CAST(p->name());
+
+  if (check_source_dialect_collisions_ && IsSet()) {
+    // Stores that meet an object that may hold keys that collide, on the
+    // receiver or its prototype chain, are checked in the runtime, and then
+    // made there.
+    Label checked(this), collidable(this, Label::kDeferred);
+    GotoIfNot(IsJsEngOnlyProtectorCellInvalid(), &checked);
+    TVARIABLE(HeapObject, var_holder, receiver);
+    TVARIABLE(Map, var_holder_map, receiver_map);
+    Label loop(this, {&var_holder, &var_holder_map});
+    Goto(&loop);
+    BIND(&loop);
+    {
+      TNode<Map> holder_map = var_holder_map.value();
+      GotoIfSourceDialectCollidable(var_holder.value(), holder_map,
+                                    LoadMapInstanceType(holder_map),
+                                    &collidable);
+      TNode<HeapObject> prototype = LoadMapPrototype(holder_map);
+      GotoIf(IsNull(prototype), &checked);
+      var_holder = prototype;
+      var_holder_map = LoadMap(prototype);
+      Goto(&loop);
+    }
+    BIND(&collidable);
+    CallRuntime(Runtime::kSourceDialectCheckAccess, p->context(), receiver,
+                name,
+                SmiConstant(static_cast<int>(SourceDialectAccess::kChain)));
+    Goto(slow);
+    BIND(&checked);
+  }
   Branch(IsSetWord32<Map::Bits3::IsDictionaryMapBit>(bitfield3),
          &dictionary_properties, &fast_properties);
 
@@ -1105,6 +1147,20 @@ void KeyedStoreGenericAssembler::KeyedStoreGeneric(
   TNode<HeapObject> receiver = CAST(receiver_maybe_smi);
   TNode<Map> receiver_map = LoadMap(receiver);
   TNode<Uint16T> instance_type = LoadMapInstanceType(receiver_map);
+  if (check_source_dialect_collisions_ && IsSet()) {
+    // Global objects may hold keys that collide between source dialects. The
+    // runtime checks stores to them, and then the runtime stores.
+    Label not_global_proxy(this);
+    GotoIfNot(InstanceTypeEqual(instance_type, JS_GLOBAL_PROXY_TYPE),
+              &not_global_proxy);
+    GotoIfNot(IsJsEngOnlyProtectorCellInvalid(), &not_global_proxy);
+    GotoIf(TaggedIsSmi(key), &not_global_proxy);
+    GotoIfNot(IsName(CAST(key)), &not_global_proxy);
+    CallRuntime(Runtime::kSourceDialectCheckAccess, context, receiver, key,
+                SmiConstant(static_cast<int>(SourceDialectAccess::kChain)));
+    Goto(&slow);
+    BIND(&not_global_proxy);
+  }
   // Receivers requiring non-standard element accesses (interceptors, access
   // checks, strings and string wrappers, proxies) are handled in the runtime.
   GotoIf(IsCustomElementsReceiverInstanceType(instance_type), &slow);

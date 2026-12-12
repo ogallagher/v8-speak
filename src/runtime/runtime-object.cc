@@ -77,6 +77,10 @@ MaybeHandle<Object> Runtime::HasProperty(Isolate* isolate,
   ASSIGN_RETURN_ON_EXCEPTION(isolate, name, Object::ToName(isolate, key),
                              Object);
 
+  // `in` checks collisions as loads do (see SourceDialectCheckAccess).
+  MAYBE_RETURN(SourceDialectCheckAccess(isolate, receiver, name),
+               MaybeHandle<Object>());
+
   // Lookup the {name} on {receiver}.
   Maybe<bool> maybe = JSReceiver::HasProperty(isolate, receiver, name);
   if (maybe.IsNothing()) return MaybeHandle<Object>();
@@ -283,6 +287,37 @@ RUNTIME_FUNCTION(Runtime_SourceDialectKey) {
   return *SourceDialectResolveKey(isolate, receiver, key, source_dialect);
 }
 
+// Returns the property key that |key|, a name that the calling JavaScript
+// code passed to a builtin, stands for on |receiver|, after checking the
+// access to it; see SourceDialectCheckedCallerKey. The last argument is a
+// SourceDialectAccess.
+RUNTIME_FUNCTION(Runtime_SourceDialectCheckedCallerKey) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(3, args.length());
+  Handle<Object> receiver = args.at(0);
+  Handle<Object> key = args.at(1);
+  SourceDialectAccess access =
+      static_cast<SourceDialectAccess>(args.smi_value_at(2));
+  RETURN_RESULT_OR_FAILURE(
+      isolate, SourceDialectCheckedCallerKey(isolate, receiver, key, access));
+}
+
+// Checks an access to the property key |name| of |receiver| by the calling
+// JavaScript code; see SourceDialectCheckAccess. For generic stubs that meet
+// an object that may hold keys that collide. The last argument is a
+// SourceDialectAccess.
+RUNTIME_FUNCTION(Runtime_SourceDialectCheckAccess) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(3, args.length());
+  Handle<Object> receiver = args.at(0);
+  Handle<Name> name = args.at<Name>(1);
+  SourceDialectAccess access =
+      static_cast<SourceDialectAccess>(args.smi_value_at(2));
+  MAYBE_RETURN(SourceDialectCheckAccess(isolate, receiver, name, access),
+               ReadOnlyRoots(isolate).exception());
+  return ReadOnlyRoots(isolate).undefined_value();
+}
+
 // Returns the property key that |key|, written as the key of a class member
 // of source dialect code, stands for; see SourceDialectResolveClassKey.
 RUNTIME_FUNCTION(Runtime_SourceDialectClassKey) {
@@ -466,13 +501,15 @@ RUNTIME_FUNCTION(Runtime_ObjectHasOwnProperty) {
   // TODO(ishell): To improve performance, consider performing the to-string
   // conversion of {property} before calling into the runtime.
   Handle<Object> object = args.at(0);
-  // The key as the calling code means it on |object|.
-  SourceDialect source_dialect = SourceDialectOfCaller(isolate);
-  if (source_dialect != SourceDialect::kJsEng) {
+  // The key as the calling code means it on |object|, which must not collide
+  // there.
+  if (!Protectors::IsJsEngOnlyIntact(isolate)) {
     ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
         isolate, property, Object::ToPropertyKey(isolate, property));
-    property =
-        SourceDialectResolveKey(isolate, object, property, source_dialect);
+    ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+        isolate, property,
+        SourceDialectCheckedCallerKey(isolate, object, property,
+                                      SourceDialectAccess::kOwn));
   }
 
   bool success;
@@ -1069,6 +1106,17 @@ RUNTIME_FUNCTION(Runtime_DeleteProperty) {
   Handle<Object> object = args.at(0);
   Handle<Object> key = args.at(1);
   int language_mode = args.smi_value_at(2);
+  // Deleting a core name from an object that holds a key that collides with
+  // it in the caller's dialect throws. The DeleteProperty builtin sends
+  // deletes from flagged objects here.
+  if (key->IsString()) {
+    MAYBE_RETURN(SourceDialectCheckAccess(
+                     isolate, object,
+                     isolate->factory()->InternalizeString(
+                         Handle<String>::cast(key)),
+                     SourceDialectAccess::kOwn),
+                 ReadOnlyRoots(isolate).exception());
+  }
   return DeleteProperty(isolate, object, key,
                         static_cast<LanguageMode>(language_mode));
 }
@@ -1108,6 +1156,11 @@ RUNTIME_FUNCTION(Runtime_HasProperty) {
   Handle<Name> name;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, name,
                                      Object::ToName(isolate, key));
+
+  // `in` checks collisions as loads do (see SourceDialectCheckAccess). The
+  // has ICs and the HasProperty builtin send `in` on flagged objects here.
+  MAYBE_RETURN(SourceDialectCheckAccess(isolate, receiver, name),
+               ReadOnlyRoots(isolate).exception());
 
   // Lookup the {name} on {receiver}.
   Maybe<bool> maybe = JSReceiver::HasProperty(isolate, receiver, name);

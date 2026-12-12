@@ -32,6 +32,7 @@
 #include "src/objects/ordered-hash-table-inl.h"
 #include "src/objects/property-cell.h"
 #include "src/objects/property-descriptor-object.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/parsing/source-dialect.h"
 #include "src/roots/roots.h"
 
@@ -6524,9 +6525,22 @@ TNode<Name> CodeStubAssembler::SourceDialectKeyOn(TNode<Context> context,
 
 TNode<Name> CodeStubAssembler::SourceDialectCallerKey(TNode<Context> context,
                                                       TNode<Object> receiver,
-                                                      TNode<Name> key) {
-  return SourceDialectKeyOn(context, receiver, key,
-                            CallerSourceDialect(context));
+                                                      TNode<Name> key,
+                                                      bool own) {
+  // The caller's dialect is js-eng while the protector is intact; otherwise
+  // the runtime finds it, resolves the key and checks it.
+  TVARIABLE(Name, result, key);
+  Label done(this), runtime(this, Label::kDeferred);
+  Branch(IsJsEngOnlyProtectorCellInvalid(), &runtime, &done);
+  BIND(&runtime);
+  SourceDialectAccess access =
+      own ? SourceDialectAccess::kOwn : SourceDialectAccess::kChain;
+  result = CAST(CallRuntime(Runtime::kSourceDialectCheckedCallerKey, context,
+                            receiver, key,
+                            SmiConstant(static_cast<int>(access))));
+  Goto(&done);
+  BIND(&done);
+  return result.value();
 }
 
 TNode<Object> CodeStubAssembler::SourceDialectPropertyKeyOn(
@@ -14338,6 +14352,23 @@ void CodeStubAssembler::BranchIfSameNumberValue(TNode<Float64T> lhs_value,
   }
 }
 
+void CodeStubAssembler::GotoIfSourceDialectCollidable(
+    TNode<HeapObject> object, TNode<Map> map, TNode<Int32T> instance_type,
+    Label* if_collidable) {
+  if constexpr (!V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
+    Label done(this);
+    GotoIfNot(IsDictionaryMap(map), &done);
+    GotoIfNot(IsJSObjectInstanceType(instance_type), &done);
+    GotoIf(InstanceTypeEqual(instance_type, JS_GLOBAL_OBJECT_TYPE), &done);
+    TNode<NameDictionary> properties =
+        CAST(LoadSlowProperties(CAST(object)));
+    Branch(IsSetSmi(GetNameDictionaryFlags(properties),
+                    NameDictionary::MayHaveDialectCollisionsBit::kMask),
+           if_collidable, &done);
+    BIND(&done);
+  }
+}
+
 TNode<Oddball> CodeStubAssembler::HasProperty(TNode<Context> context,
                                               TNode<Object> object,
                                               TNode<Object> key,
@@ -14346,10 +14377,16 @@ TNode<Oddball> CodeStubAssembler::HasProperty(TNode<Context> context,
       return_false(this), end(this), if_proxy(this, Label::kDeferred);
 
   CodeStubAssembler::LookupPropertyInHolder lookup_property_in_holder =
-      [this, &return_true](
+      [this, &return_true, mode](
           TNode<HeapObject> receiver, TNode<HeapObject> holder,
           TNode<Map> holder_map, TNode<Int32T> holder_instance_type,
           TNode<Name> unique_name, Label* next_holder, Label* if_bailout) {
+        // The runtime checks `in` on objects that may hold keys that
+        // collide between source dialects.
+        if (mode == kHasProperty) {
+          GotoIfSourceDialectCollidable(holder, holder_map,
+                                        holder_instance_type, if_bailout);
+        }
         TryHasOwnProperty(holder, holder_map, holder_instance_type, unique_name,
                           &return_true, next_holder, if_bailout);
       };

@@ -29,7 +29,12 @@ BUILTIN(ObjectPrototypePropertyIsEnumerable) {
       isolate, name, Object::ToName(isolate, args.atOrUndefined(isolate, 1)));
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
       isolate, object, Object::ToObject(isolate, args.receiver()));
-  name = Handle<Name>::cast(SourceDialectCallerKey(isolate, object, name));
+  Handle<Object> key;
+  ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+      isolate, key,
+      SourceDialectCheckedCallerKey(isolate, object, name,
+                                    SourceDialectAccess::kOwn));
+  name = Handle<Name>::cast(key);
   Maybe<PropertyAttributes> maybe =
       JSReceiver::GetOwnPropertyAttributes(object, name);
   if (maybe.IsNothing()) return ReadOnlyRoots(isolate).exception();
@@ -182,16 +187,20 @@ Object ObjectLookupAccessor(Isolate* isolate, Handle<Object> object,
   return ReadOnlyRoots(isolate).undefined_value();
 }
 
-// ObjectLookupAccessor, with |key| as the calling code means it on |object|.
+// ObjectLookupAccessor, with |key| as the calling code means it on |object|,
+// which must not collide there.
 Object ObjectLookupAccessorFromCaller(Isolate* isolate, Handle<Object> object,
                                       Handle<Object> key,
                                       AccessorComponent component) {
-  if (SourceDialectOfCaller(isolate) != SourceDialect::kJsEng) {
+  if (!Protectors::IsJsEngOnlyIntact(isolate)) {
     ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, object,
                                        Object::ToObject(isolate, object));
     ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, key,
                                        Object::ToPropertyKey(isolate, key));
-    key = SourceDialectCallerKey(isolate, object, key);
+    ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+        isolate, key,
+        SourceDialectCheckedCallerKey(isolate, object, key,
+                                      SourceDialectAccess::kChain));
   }
   return ObjectLookupAccessor(isolate, object, key, component);
 }

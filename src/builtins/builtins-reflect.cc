@@ -92,7 +92,12 @@ BUILTIN(ReflectSet) {
   Handle<Name> name;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, name,
                                      Object::ToName(isolate, key));
-  name = Handle<Name>::cast(SourceDialectCallerKey(isolate, target, name));
+  Handle<Object> resolved;
+  ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+      isolate, resolved,
+      SourceDialectCheckedCallerKey(isolate, target, name,
+                                    SourceDialectAccess::kChain));
+  name = Handle<Name>::cast(resolved);
 
   PropertyKey lookup_key(isolate, name);
   LookupIterator it(isolate, receiver, lookup_key,

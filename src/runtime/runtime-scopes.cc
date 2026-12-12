@@ -14,6 +14,7 @@
 #include "src/heap/heap-inl.h"  // For ToBoolean. TODO(jkummerow): Drop.
 #include "src/objects/arguments-inl.h"
 #include "src/objects/smi.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/parsing/source-dialect.h"
 #include "src/runtime/runtime-utils.h"
 
@@ -684,6 +685,14 @@ RUNTIME_FUNCTION(Runtime_SourceDialectDeleteLookupSlot) {
 
 namespace {
 
+// Returns whether |holder|, which Context::Lookup returned, holds global
+// bindings: the global object or a script context. Dynamic lookups check
+// those as global ICs do (see SourceDialectCheckGlobal).
+bool IsGlobalBindingHolder(Handle<Object> holder) {
+  return holder->IsJSGlobalObject() ||
+         (holder->IsContext() && Context::cast(*holder).IsScriptContext());
+}
+
 MaybeHandle<Object> LoadLookupSlot(
     Isolate* isolate, Handle<String> name, ShouldThrow should_throw,
     Handle<Object>* receiver_return = nullptr,
@@ -698,6 +707,9 @@ MaybeHandle<Object> LoadLookupSlot(
       Context::Lookup(context, name, FOLLOW_CHAINS, &index, &attributes, &flag,
                       &mode, nullptr, source_dialect, &key);
   if (isolate->has_pending_exception()) return MaybeHandle<Object>();
+  if (!holder.is_null() && IsGlobalBindingHolder(holder)) {
+    MAYBE_RETURN_NULL(SourceDialectCheckGlobal(isolate, key));
+  }
 
   if (!holder.is_null() && holder->IsSourceTextModule()) {
     Handle<Object> receiver = isolate->factory()->undefined_value();
@@ -834,7 +846,10 @@ MaybeHandle<Object> StoreLookupSlot(
   if (holder.is_null()) {
     // In case of JSProxy, an exception might have been thrown.
     if (isolate->has_pending_exception()) return MaybeHandle<Object>();
-  } else if (holder->IsSourceTextModule()) {
+  } else if (IsGlobalBindingHolder(holder)) {
+    MAYBE_RETURN_NULL(SourceDialectCheckGlobal(isolate, key));
+  }
+  if (!holder.is_null() && holder->IsSourceTextModule()) {
     if ((attributes & READ_ONLY) == 0) {
       SourceTextModule::StoreVariable(Handle<SourceTextModule>::cast(holder),
                                       index, value);

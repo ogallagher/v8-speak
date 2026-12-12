@@ -112,7 +112,7 @@ ReflectGetOwnPropertyDescriptor(js-implicit context: NativeContext)(
   const targetReceiver = Cast<JSReceiver>(target)
       otherwise ThrowTypeError(
       MessageTemplate::kCalledOnNonObject, 'Reflect.getOwnPropertyDescriptor');
-  const name = SourceDialectCallerKey(targetReceiver, ToName(propertyKey));
+  const name = SourceDialectCallerOwnKey(targetReceiver, ToName(propertyKey));
 
   const desc = GetOwnPropertyDescriptor(targetReceiver, name);
   return object::FromPropertyDescriptor(desc);

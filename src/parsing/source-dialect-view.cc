@@ -1,17 +1,23 @@
 #include "src/parsing/source-dialect-view.h"
 
 #include <algorithm>
+#include <unordered_map>
 #include <vector>
 
 #include "src/base/bits.h"
 #include "src/common/message-template.h"
+#include "src/deoptimizer/deoptimizer.h"
 #include "src/execution/frames-inl.h"
 #include "src/execution/isolate.h"
 #include "src/execution/protectors-inl.h"
+#include "src/heap/factory-inl.h"
 #include "src/heap/factory.h"
 #include "src/heap/heap-inl.h"
+#include "src/ic/stub-cache.h"
 #include "src/objects/cell-inl.h"
+#include "src/objects/code-inl.h"
 #include "src/objects/contexts-inl.h"
+#include "src/objects/descriptor-array-inl.h"
 #include "src/objects/dictionary-inl.h"
 #include "src/objects/fixed-array-inl.h"
 #include "src/objects/hash-table-inl.h"
@@ -21,10 +27,14 @@
 #include "src/objects/js-proxy-inl.h"
 #include "src/objects/keys.h"
 #include "src/objects/lookup-inl.h"
+#include "src/objects/map-inl.h"
+#include "src/objects/property-cell-inl.h"
 #include "src/objects/prototype-inl.h"
+#include "src/objects/scope-info-inl.h"
 #include "src/objects/script-inl.h"
 #include "src/objects/slots-inl.h"
 #include "src/objects/string-inl.h"
+#include "src/objects/transitions-inl.h"
 #include "src/parsing/parse-info.h"
 #include "src/roots/roots-inl.h"
 
@@ -478,16 +488,38 @@ Handle<String> CollisionKey(Isolate* isolate, SourceDialect source_dialect,
       isolate, SourceDialectCoreIdentifierSpelling(source_dialect, index));
 }
 
-// Returns whether |holder| is an object whose dictionary is flagged as
-// holding keys that can collide.
-bool HasFlaggedDictionary(JSReceiver holder) {
+// Returns whether |holder| may hold keys that collide: an object whose
+// dictionary is flagged, or a global object.
+bool MayHoldCollisionKeys(JSReceiver holder) {
   if constexpr (V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
     return false;
   } else {
-    if (!holder.IsJSObject() || holder.IsJSGlobalObject()) return false;
+    if (holder.IsJSGlobalObject()) return true;
+    if (!holder.IsJSObject()) return false;
     JSObject object = JSObject::cast(holder);
     return !object.HasFastProperties() &&
            object.property_dictionary().may_have_dialect_collisions();
+  }
+}
+
+// Returns whether |holder|, for which MayHoldCollisionKeys is true, has the
+// internalized key |key| as its own property.
+bool HoldsKey(Isolate* isolate, JSReceiver holder, Handle<String> key) {
+  if constexpr (V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
+    return false;
+  } else {
+    if (holder.IsJSGlobalObject()) {
+      GlobalDictionary dictionary =
+          JSGlobalObject::cast(holder).global_dictionary(kAcquireLoad);
+      InternalIndex entry = dictionary.FindEntry(isolate, key);
+      // Deleted global properties leave cells that hold the hole.
+      return entry.is_found() &&
+             !dictionary.CellAt(entry).value().IsTheHole(isolate);
+    }
+    return JSObject::cast(holder)
+        .property_dictionary()
+        .FindEntry(isolate, key)
+        .is_found();
   }
 }
 
@@ -782,10 +814,205 @@ Handle<String> SourceDialectCustomKey(Isolate* isolate,
   return NewCustomKey(isolate, index);
 }
 
+namespace {
+
+// Returns whether |key_object| is a key that can collide on some object: a
+// custom key, or a dialect's spelling of a core identifier that is not its
+// canonical name. |tables| is EnsureTables(isolate).
+bool MayCollideOnSomeObject(Isolate* isolate, FixedArray tables,
+                            Object key_object) {
+  DisallowGarbageCollection no_gc;
+  if (!key_object.IsString()) return false;
+  String key = String::cast(key_object);
+  if (IsCustomKey(key)) return true;
+  if (key.length() > static_cast<int>(kCoreIdentifierMaxLength) ||
+      !key.IsInternalizedString()) {
+    return false;
+  }
+  for (SourceDialect source_dialect : kSourceDialects) {
+    if (source_dialect == SourceDialect::kJsEng) continue;
+    Object value;
+    if (LookupInTable(
+            isolate,
+            FixedArray::cast(
+                tables.get(TableIndex(source_dialect, TableKind::kToString))),
+            key, &value) &&
+        value.IsSmi()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Returns whether |object| has an own key for which MayCollideOnSomeObject
+// is true. |fast_maps| caches the answer for maps of fast-mode objects.
+bool HasKeyThatMayCollide(Isolate* isolate, FixedArray tables,
+                          JSObject object,
+                          std::unordered_map<Address, bool>* fast_maps) {
+  DisallowGarbageCollection no_gc;
+  Map map = object.map();
+  if (!map.is_dictionary_map()) {
+    auto cached = fast_maps->find(map.ptr());
+    if (cached != fast_maps->end()) return cached->second;
+    bool result = false;
+    DescriptorArray descriptors = map.instance_descriptors(kRelaxedLoad);
+    for (InternalIndex i : map.IterateOwnDescriptors()) {
+      if (MayCollideOnSomeObject(isolate, tables, descriptors.GetKey(i))) {
+        result = true;
+        break;
+      }
+    }
+    fast_maps->emplace(map.ptr(), result);
+    return result;
+  }
+  if constexpr (V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
+    return false;
+  } else {
+    NameDictionary dictionary = object.property_dictionary();
+    ReadOnlyRoots roots(isolate);
+    for (InternalIndex i : dictionary.IterateEntries()) {
+      Object key;
+      if (dictionary.ToKey(roots, i, &key) &&
+          MayCollideOnSomeObject(isolate, tables, key)) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+// Deprecates |map| and the maps that transition from it, as
+// Map::DeprecateTransitionTree does: map updates then build new maps for
+// their instances, and code that depends on the transitions deoptimizes.
+void DeprecateTransitionTree(Isolate* isolate, Map map) {
+  if (map.is_deprecated()) return;
+  TransitionsAccessor transitions(isolate, map);
+  int count = transitions.NumberOfTransitions();
+  for (int i = 0; i < count; ++i) {
+    DeprecateTransitionTree(isolate, transitions.GetTarget(i));
+  }
+  DCHECK(map.CanBeDeprecated());
+  map.set_is_deprecated(true);
+  DependentCode::DeoptimizeDependencyGroups(isolate, map,
+                                            DependentCode::kTransitionGroup);
+  map.NotifyLeafMapLayoutChange(isolate);
+}
+
+// Finds the objects that hold keys that can collide when the JsEngOnly
+// protector is invalidated, which were added without checks, and treats them
+// as if they were added now: flags the objects that hold them, retires the
+// map transitions that add them (which ICs, generic stores and optimized code
+// would otherwise follow), and invalidates the property cells of global core
+// names that they collide with.
+void NoteExistingCollidableKeys(Isolate* isolate) {
+  if (v8_flags.ignore_dialect_name_collisions) return;
+  HandleScope scope(isolate);
+  FixedArray tables = EnsureTables(isolate);
+  std::vector<Handle<JSObject>> objects;
+  std::vector<Handle<Map>> transitions;
+  std::vector<Handle<JSGlobalObject>> globals;
+  {
+    std::unordered_map<Address, bool> fast_maps;
+    HeapObjectIterator iterator(isolate->heap());
+    for (HeapObject object = iterator.Next(); !object.is_null();
+         object = iterator.Next()) {
+      if (object.IsMap()) {
+        // A transition that adds a key that may collide.
+        Map map = Map::cast(object);
+        if (!map.is_dictionary_map() && !map.is_deprecated() &&
+            !map.is_prototype_map() && map.NumberOfOwnDescriptors() > 0 &&
+            map.GetBackPointer().IsMap() &&
+            InstanceTypeChecker::IsJSObject(map.instance_type()) &&
+            MayCollideOnSomeObject(
+                isolate, tables,
+                map.instance_descriptors(kRelaxedLoad)
+                    .GetKey(map.LastAdded()))) {
+          transitions.push_back(handle(map, isolate));
+        }
+        continue;
+      }
+      if (!object.IsJSObject() || object.IsJSGlobalProxy()) continue;
+      if (object.IsJSGlobalObject()) {
+        globals.push_back(handle(JSGlobalObject::cast(object), isolate));
+        continue;
+      }
+      // Listing the keys of these would call into the embedder.
+      Map object_map = object.map();
+      if (object_map.has_named_interceptor() ||
+          object_map.is_access_check_needed()) {
+        continue;
+      }
+      if (HasKeyThatMayCollide(isolate, tables, JSObject::cast(object),
+                               &fast_maps)) {
+        objects.push_back(handle(JSObject::cast(object), isolate));
+      }
+    }
+  }
+
+  bool changed = false;
+  for (Handle<JSObject> object : objects) {
+    SourceDialectNoteKeys(isolate, object);
+    changed |= MayHoldCollisionKeys(*object);
+  }
+  for (Handle<Map> map : transitions) {
+    if (map->is_deprecated()) continue;
+    changed = true;
+    if (map->CanBeDeprecated()) {
+      // ICs and generic stores miss on deprecated transition targets, and
+      // the next store adds the key through the runtime, which checks it.
+      DeprecateTransitionTree(isolate, *map);
+    } else if (map->prototype().IsJSObject()) {
+      // Transition handlers check the validity cell of the prototype chain.
+      JSObject::InvalidatePrototypeChains(
+          JSObject::cast(map->prototype()).map());
+    }
+  }
+  for (Handle<JSGlobalObject> global : globals) {
+    std::vector<Handle<String>> keys;
+    {
+      DisallowGarbageCollection no_gc;
+      GlobalDictionary dictionary = global->global_dictionary(kAcquireLoad);
+      ReadOnlyRoots roots(isolate);
+      for (InternalIndex i : dictionary.IterateEntries()) {
+        Object key;
+        if (dictionary.ToKey(roots, i, &key) &&
+            MayCollideOnSomeObject(isolate, tables, key)) {
+          keys.push_back(handle(String::cast(key), isolate));
+        }
+      }
+      ScriptContextTable script_contexts =
+          global->native_context().script_context_table();
+      for (int i = 0; i < script_contexts.used(kAcquireLoad); i++) {
+        ScopeInfo scope_info =
+            script_contexts.get_context(i, kAcquireLoad).scope_info();
+        for (auto it : ScopeInfo::IterateLocalNames(&scope_info, no_gc)) {
+          if (MayCollideOnSomeObject(isolate, tables, it->name())) {
+            keys.push_back(handle(it->name(), isolate));
+          }
+        }
+      }
+    }
+    for (Handle<String> key : keys) {
+      SourceDialectNoteGlobalKey(isolate, global, key);
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  // Optimized code may inline map transitions and literal boilerplates that
+  // add keys that can collide, and megamorphic stub caches may hold handlers
+  // for them.
+  Deoptimizer::DeoptimizeAll(isolate);
+  isolate->load_stub_cache()->Clear();
+  isolate->store_stub_cache()->Clear();
+}
+
+}  // namespace
+
 void SourceDialectNoteScript(Isolate* isolate, Script script) {
   if (Protectors::IsJsEngOnlyIntact(isolate) &&
       ScriptSourceDialect(script) != SourceDialect::kJsEng) {
     Protectors::InvalidateJsEngOnly(isolate);
+    NoteExistingCollidableKeys(isolate);
   }
 }
 
@@ -1002,9 +1229,10 @@ void SourceDialectNoteKeys(Isolate* isolate, Handle<JSObject> object) {
   SourceDialectNoteCollidableKey(isolate, object);
 }
 
-Maybe<bool> SourceDialectCheckLoad(Isolate* isolate,
-                                   Handle<Object> lookup_start,
-                                   Handle<Name> name) {
+Maybe<bool> SourceDialectCheckAccess(Isolate* isolate,
+                                     Handle<Object> lookup_start,
+                                     Handle<Name> name,
+                                     SourceDialectAccess access) {
   if (v8_flags.ignore_dialect_name_collisions ||
       Protectors::IsJsEngOnlyIntact(isolate) || !name->IsString() ||
       lookup_start->IsNullOrUndefined(isolate)) {
@@ -1018,6 +1246,8 @@ Maybe<bool> SourceDialectCheckLoad(Isolate* isolate,
   if (lookup_start->IsJSReceiver()) {
     start = Handle<JSReceiver>::cast(lookup_start);
   } else {
+    // Primitives have no own properties.
+    if (access == SourceDialectAccess::kOwn) return Just(true);
     Map root_map =
         lookup_start->IsSmi()
             ? isolate->native_context()->number_function().initial_map()
@@ -1027,31 +1257,36 @@ Maybe<bool> SourceDialectCheckLoad(Isolate* isolate,
     start = handle(JSReceiver::cast(root_map.prototype()), isolate);
   }
 
-  // The flagged objects on the prototype chain, up to the first object that
-  // has |name| as its own property: the property that the load reads.
-  std::vector<Handle<JSObject>> flagged;
+  // The objects whose keys the access checks: on the prototype chain, up to
+  // the first object that has |name| as its own property, or the object
+  // itself. Of those, the ones that may hold keys that collide.
   {
     DisallowGarbageCollection no_gc;
-    bool any_flagged = false;
+    bool any = false;
     for (PrototypeIterator iter(isolate, *start, kStartAtReceiver);
          !iter.IsAtEnd(); iter.Advance()) {
       JSReceiver holder = iter.GetCurrent<JSReceiver>();
       if (holder.IsJSProxy()) break;
-      if (HasFlaggedDictionary(holder)) {
-        any_flagged = true;
+      if (MayHoldCollisionKeys(holder)) {
+        any = true;
+        break;
+      }
+      if (access == SourceDialectAccess::kOwn && !holder.IsJSGlobalProxy()) {
         break;
       }
     }
-    if (!any_flagged) return Just(true);
+    if (!any) return Just(true);
   }
+  std::vector<Handle<JSReceiver>> holders;
   for (PrototypeIterator iter(isolate, start, kStartAtReceiver);
        !iter.IsAtEnd(); iter.Advance()) {
     Handle<JSReceiver> holder = PrototypeIterator::GetCurrent<JSReceiver>(iter);
     if (holder->IsJSProxy()) break;
-    if (HasFlaggedDictionary(*holder)) {
-      flagged.push_back(Handle<JSObject>::cast(holder));
-    }
+    // The global proxy's properties are on the global object, which comes
+    // next.
     if (holder->IsJSGlobalProxy()) continue;
+    if (MayHoldCollisionKeys(*holder)) holders.push_back(holder);
+    if (access == SourceDialectAccess::kOwn) break;
     LookupIterator it(isolate, holder, name, holder,
                       LookupIterator::OWN_SKIP_INTERCEPTOR);
     if (it.state() == LookupIterator::DATA ||
@@ -1059,7 +1294,7 @@ Maybe<bool> SourceDialectCheckLoad(Isolate* isolate,
       break;
     }
   }
-  if (flagged.empty()) return Just(true);
+  if (holders.empty()) return Just(true);
 
   SourceDialect reader = SourceDialectOfCaller(isolate);
   Handle<String> reader_key = CollisionKey(isolate, reader, index);
@@ -1067,8 +1302,8 @@ Maybe<bool> SourceDialectCheckLoad(Isolate* isolate,
   bool collides = false;
   for (SourceDialect source_dialect : kSourceDialects) {
     Handle<String> key = CollisionKey(isolate, source_dialect, index);
-    for (Handle<JSObject> object : flagged) {
-      if (object->property_dictionary().FindEntry(isolate, key).is_found()) {
+    for (Handle<JSReceiver> holder : holders) {
+      if (HoldsKey(isolate, *holder, key)) {
         found = true;
         if (*key == *reader_key) collides = true;
       }
@@ -1078,6 +1313,101 @@ Maybe<bool> SourceDialectCheckLoad(Isolate* isolate,
   if (!collides) return Just(false);
   ThrowCollision(isolate, reader, index);
   return Nothing<bool>();
+}
+
+namespace {
+
+// Returns whether the global object of the current native context, or a
+// global lexical binding, holds the internalized key |key|.
+bool HoldsGlobalKey(Isolate* isolate, Handle<String> key) {
+  Handle<JSGlobalObject> global = isolate->global_object();
+  Handle<ScriptContextTable> script_contexts(
+      global->native_context().script_context_table(), isolate);
+  VariableLookupResult lookup_result;
+  if (script_contexts->Lookup(key, &lookup_result)) return true;
+  return HoldsKey(isolate, *global, key);
+}
+
+}  // namespace
+
+Maybe<bool> SourceDialectCheckGlobal(Isolate* isolate, Handle<Name> name) {
+  if (v8_flags.ignore_dialect_name_collisions ||
+      Protectors::IsJsEngOnlyIntact(isolate) || !name->IsString()) {
+    return Just(true);
+  }
+  CoreIdentifierIndex index =
+      CanonicalNameIndex(isolate, Handle<String>::cast(name));
+  // Dialect code reads only builtin global names as core names in binding
+  // positions; it reads other words as written.
+  if (index == kNoCoreIdentifier ||
+      (CoreIdentifierCategories(index) & kCoreIdentifierGlobal) == 0) {
+    return Just(true);
+  }
+  SourceDialect reader = SourceDialectOfCaller(isolate);
+  if (!HoldsGlobalKey(isolate, CollisionKey(isolate, reader, index))) {
+    return Just(true);
+  }
+  ThrowCollision(isolate, reader, index);
+  return Nothing<bool>();
+}
+
+namespace {
+
+// Calls |visit| with each core identifier that the internalized key |key|
+// can collide with: the core identifier of a custom key, and those that a
+// dialect spells as |key| where it is not their canonical name.
+template <typename Visitor>
+void ForEachCollidingCoreIdentifier(Isolate* isolate, Handle<String> key,
+                                    Visitor visit) {
+  if (IsCustomKey(*key)) {
+    CoreIdentifierIndex index =
+        CanonicalNameIndex(isolate, SourceDialectPlainKey(isolate, key));
+    if (index != kNoCoreIdentifier) visit(index);
+    return;
+  }
+  if (key->length() > static_cast<int>(kCoreIdentifierMaxLength)) return;
+  for (SourceDialect source_dialect : kSourceDialects) {
+    if (source_dialect == SourceDialect::kJsEng) continue;
+    Object value;
+    if (Lookup(isolate, source_dialect, TableKind::kToString, key, &value) &&
+        value.IsSmi()) {
+      visit(static_cast<CoreIdentifierIndex>(Smi::ToInt(value)));
+    }
+  }
+}
+
+}  // namespace
+
+void SourceDialectNoteGlobalKey(Isolate* isolate,
+                                Handle<JSGlobalObject> global,
+                                Handle<Name> name) {
+  if (v8_flags.ignore_dialect_name_collisions ||
+      Protectors::IsJsEngOnlyIntact(isolate) || !name->IsString()) {
+    return;
+  }
+  Handle<String> key =
+      isolate->factory()->InternalizeString(Handle<String>::cast(name));
+  ForEachCollidingCoreIdentifier(
+      isolate, key, [&](CoreIdentifierIndex index) {
+        // Global ICs and optimized code that hold the cell of the core name
+        // miss or deoptimize, and the next access checks the key.
+        JSGlobalObject::InvalidatePropertyCell(
+            global,
+            InternalizeSpelling(isolate, CoreIdentifierCanonicalName(index)));
+      });
+}
+
+MaybeHandle<Object> SourceDialectCheckedCallerKey(Isolate* isolate,
+                                                  Handle<Object> receiver,
+                                                  Handle<Object> key,
+                                                  SourceDialectAccess access) {
+  if (!key->IsString()) return key;
+  Handle<Object> resolved = SourceDialectCallerKey(isolate, receiver, key);
+  Handle<Name> name =
+      isolate->factory()->InternalizeName(Handle<Name>::cast(resolved));
+  MAYBE_RETURN(SourceDialectCheckAccess(isolate, receiver, name, access),
+               MaybeHandle<Object>());
+  return name;
 }
 
 }  // namespace internal

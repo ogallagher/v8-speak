@@ -871,6 +871,10 @@ TF_BUILTIN(DeleteProperty, DeletePropertyBaseAssembler) {
 
     BIND(&dictionary);
     {
+      // The runtime checks deletes from objects that may hold keys that
+      // collide between source dialects.
+      GotoIfSourceDialectCollidable(CAST(receiver), receiver_map,
+                                    instance_type, &slow);
       InvalidateValidityCellIfPrototype(receiver_map);
 
       TNode<PropertyDictionary> properties =

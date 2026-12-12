@@ -108,9 +108,12 @@ var parseInt = 5;
 parseInt;
 `));
   assertEquals(42, evalWithDialect('js-spa', `materializaEnt('42');`));
-  assertSame(parseIntBefore, parseInt);
+  // js-eng reads parseInt as the builtin global, which the custom global
+  // collides with.
+  assertThrows(() => parseInt, TypeError);
   assertEquals(5, globalThis['\uFDD0parseInt']);
   delete globalThis['\uFDD0parseInt'];
+  assertSame(parseIntBefore, parseInt);
 }
 {
   // Top-level function declarations in indirect eval code are global too.
@@ -1052,4 +1055,169 @@ f;
   }
   assertThrows(() => megamorfico(f), TypeError);
   assertThrows(() => megamorficoClave(f, 'name'), TypeError);
+}
+
+// `in`, stores, deletes, and builtins that take keys check collisions as loads
+// do. Stores and deletes check the object itself for own-property builtins.
+{
+  const f = evalWithDialect('js-spa', `
+const f = función f() {};
+f.name = 'g';
+f;
+`);
+  assertThrows(() => 'name' in f, TypeError);
+  assertThrows(() => { f.name = 'h'; }, TypeError);
+  assertThrows(() => delete f.name, TypeError);
+  assertThrows(() => Reflect.get(f, 'name'), TypeError);
+  assertThrows(() => Reflect.has(f, 'name'), TypeError);
+  assertThrows(() => Reflect.set(f, 'name', 'h'), TypeError);
+  assertThrows(() => Reflect.deleteProperty(f, 'name'), TypeError);
+  assertThrows(() => Reflect.getOwnPropertyDescriptor(f, 'name'), TypeError);
+  assertThrows(() => Object.getOwnPropertyDescriptor(f, 'name'), TypeError);
+  assertThrows(() => f.hasOwnProperty('name'), TypeError);
+  assertThrows(() => Object.hasOwn(f, 'name'), TypeError);
+  assertThrows(() => f.propertyIsEnumerable('name'), TypeError);
+  assertThrows(() => f.__lookupGetter__('name'), TypeError);
+  // for-in in js-eng shows keys as they are, so it throws where one of them
+  // collides.
+  assertThrows(() => { for (const k in f) {} }, TypeError);
+  // Other names do not collide.
+  assertTrue('length' in f);
+  f.otro = 1;
+  assertTrue(f.hasOwnProperty('otro'));
+  assertTrue(delete f.otro);
+  // Defining never throws.
+  Object.defineProperty(f, 'name', {value: 'h'});
+  assertEquals('g', evalWithDialect('js-spa', `(f) => f.name`)(f));
+
+  // A js-eng "nombre" on a function, in js-spa.
+  function g() {}
+  g.nombre = 1;
+  const enSpa = (template) =>
+      evalWithDialect('js-spa', renderDialectSource('js-spa', template));
+  assertThrows(() => enSpa(`(g) => 'nombre' ${_in} g`)(g), TypeError);
+  assertThrows(() => enSpa(`(g) => { g.nombre = 2; }`)(g), TypeError);
+  assertThrows(() => enSpa(`(g) => ${_delete} g.nombre`)(g), TypeError);
+  assertThrows(
+      () => enSpa(`(g) => ${_core('Reflect')}.${_core('has')}(g, 'nombre')`)(g),
+      TypeError);
+  assertThrows(
+      () => enSpa(`(g) => g.${_core('hasOwnProperty')}('nombre')`)(g),
+      TypeError);
+  assertThrows(
+      () => enSpa(`(g) => { ${_for} (${_const} k ${_in} g) {} }`)(g),
+      TypeError);
+  assertEquals(1, g.nombre);
+  assertTrue('nombre' in g);
+
+  // A js-eng object with a language protocol spelling as data lists it in
+  // js-eng for-in.
+  const datos = {valor: 1};
+  const claves = [];
+  for (const k in datos) claves.push(k);
+  assertEquals(['valor'], claves);
+}
+
+// `in`, stores and deletes in every tier, and at megamorphic sites.
+{
+  const f = evalWithDialect('js-spa', `
+const f = función f() {};
+f.name = 'g';
+f;
+`);
+  const tieneEng = (o) => 'name' in o;
+  const tieneEngClave = (o, k) => k in o;
+  const escribeEng = (o) => { o.name = 1; };
+  const escribeEngClave = (o, k) => { o[k] = 1; };
+  const borraEng = (o) => delete o.name;
+  const borraEngClave = (o, k) => delete o[k];
+  const fns =
+      [tieneEng, tieneEngClave, escribeEng, escribeEngClave, borraEng,
+       borraEngClave];
+  const check = () => {
+    function h() {}
+    assertTrue(tieneEng(h));
+    assertTrue(tieneEngClave(h, 'name'));
+    escribeEng(h);
+    escribeEngClave(h, 'name');
+    assertEquals('h', h.name);
+    assertTrue(borraEng(h));
+    assertFalse(h.hasOwnProperty('name'));
+    function i() {}
+    assertTrue(borraEngClave(i, 'name'));
+    assertFalse(i.hasOwnProperty('name'));
+    assertThrows(() => tieneEng(f), TypeError);
+    assertThrows(() => tieneEngClave(f, 'name'), TypeError);
+    assertThrows(() => escribeEng(f), TypeError);
+    assertThrows(() => escribeEngClave(f, 'name'), TypeError);
+    assertThrows(() => borraEng(f), TypeError);
+    assertThrows(() => borraEngClave(f, 'name'), TypeError);
+  };
+  for (const fn of fns) %PrepareFunctionForOptimization(fn);
+  check();
+  for (const fn of fns) %CompileBaseline(fn);
+  check();
+  for (const fn of fns) %OptimizeMaglevOnNextCall(fn);
+  check();
+  for (const fn of fns) %OptimizeFunctionOnNextCall(fn);
+  check();
+
+  const tieneMega = (o, k) => k in o;
+  const escribeMega = (o) => { o.name = 1; };
+  const escribeMegaClave = (o, k) => { o[k] = 1; };
+  const borraMegaClave = (o, k) => delete o[k];
+  for (let i = 0; i < 10; i++) {
+    const o = {['p' + i]: i, name: i};
+    assertTrue(tieneMega(o, 'name'));
+    escribeMega(o);
+    escribeMegaClave(o, 'name');
+    assertTrue(borraMegaClave(o, 'name'));
+  }
+  assertThrows(() => tieneMega(f, 'name'), TypeError);
+  assertThrows(() => escribeMega(f), TypeError);
+  assertThrows(() => escribeMegaClave(f, 'name'), TypeError);
+  assertThrows(() => borraMegaClave(f, 'name'), TypeError);
+}
+
+// Global bindings: a js-spa global under a canonical name that js-spa spells
+// differently is a custom key, which collides where js-eng code reads the
+// builtin global; and a js-eng global under a js-spa spelling of a builtin
+// global collides where js-spa code reads it. Each realm has its own globals.
+{
+  const realm = Realm.create();
+  const run = (dialect, source) =>
+      Realm.eval(realm, `//# sourceDialect=${dialect}\n${source}`);
+  const RealmTypeError = run('js-eng', 'TypeError');
+
+  // Loads that ICs and optimized code cached before the key was declared.
+  const leeEng = run('js-eng', '(function lee() { return parseFloat("1.5"); })');
+  %PrepareFunctionForOptimization(leeEng);
+  assertEquals(1.5, leeEng());
+  %OptimizeFunctionOnNextCall(leeEng);
+  assertEquals(1.5, leeEng());
+  run('js-spa', 'var parseFloat = 2;');
+  assertEquals(2, run('js-spa', 'parseFloat'));
+  assertThrows(() => leeEng(), RealmTypeError);
+  assertThrows(() => run('js-eng', 'parseFloat'), RealmTypeError);
+  assertThrows(() => run('js-eng', 'typeof parseFloat'), RealmTypeError);
+  assertThrows(() => run('js-eng', 'parseFloat = 1'), RealmTypeError);
+  assertThrows(() => run('js-eng', 'globalThis.parseFloat'), RealmTypeError);
+  // js-spa reads its own spelling of the builtin as the builtin.
+  assertEquals(1.5, run('js-spa', 'materializaFlot("1.5")'));
+
+  run('js-eng', 'var materializaEnt = 3;');
+  assertEquals(3, run('js-eng', 'materializaEnt'));
+  assertThrows(() => run('js-spa', 'materializaEnt("1")'), RealmTypeError);
+  assertEquals(1, run('js-eng', 'parseInt("1")'));
+
+  // Global lexical bindings.
+  run('js-spa', 'sea Array = 6;');
+  assertEquals(6, run('js-spa', 'Array'));
+  assertThrows(() => run('js-eng', 'Array'), RealmTypeError);
+  run('js-eng', 'let Objeto = 7;');
+  assertEquals(7, run('js-eng', 'Objeto'));
+  assertThrows(() => run('js-spa', 'Objeto'), RealmTypeError);
+  // Other globals do not collide.
+  assertEquals('function', run('js-eng', 'typeof String'));
+  assertEquals('function', run('js-spa', 'tipode Cadena'));
 }

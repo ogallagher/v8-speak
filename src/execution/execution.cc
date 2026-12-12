@@ -10,6 +10,7 @@
 #include "src/execution/isolate-inl.h"
 #include "src/execution/vm-state-inl.h"
 #include "src/logging/runtime-call-stats-scope.h"
+#include "src/parsing/source-dialect-view.h"
 
 #if V8_ENABLE_WEBASSEMBLY
 #include "src/compiler/wasm-compiler.h"  // Only for static asserts.
@@ -255,6 +256,7 @@ MaybeHandle<Context> NewScriptContext(Isolate* isolate,
       }
 
       JSGlobalObject::InvalidatePropertyCell(global_object, name);
+      SourceDialectNoteGlobalKey(isolate, global_object, name);
     }
   }
 

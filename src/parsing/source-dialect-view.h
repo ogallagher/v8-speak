@@ -45,6 +45,7 @@ namespace internal {
 class FixedArray;
 class Isolate;
 class JSFunction;
+class JSGlobalObject;
 class JSObject;
 class JSReceiver;
 class Name;
@@ -329,7 +330,7 @@ V8_EXPORT_PRIVATE Handle<Object> SourceDialectResolveSuperKey(
 // differently as the spelling where the spelling stands for it on
 // |receiver|. Other keys, and keys that are not strings, show as they are.
 // Throws a TypeError if the key collides on |receiver| in |source_dialect|
-// (see SourceDialectCheckLoad).
+// (see SourceDialectCheckAccess).
 V8_EXPORT_PRIVATE MaybeHandle<Object> SourceDialectKeyName(
     Isolate* isolate, Handle<Object> receiver, Handle<Object> key,
     SourceDialect source_dialect);
@@ -343,8 +344,9 @@ V8_EXPORT_PRIVATE Handle<String> SourceDialectCustomKey(
 // they apply the view of the caller's source dialect.
 
 // Invalidates the JsEngOnly protector if |script| is in a source dialect other
-// than js-eng. Called when a script is compiled or deserialized, before any of
-// its code runs.
+// than js-eng, and then looks for objects that already hold keys that can
+// collide (see "Collision detection" below). Called when a script is compiled
+// or deserialized, before any of its code runs.
 V8_EXPORT_PRIVATE void SourceDialectNoteScript(Isolate* isolate,
                                                Script script);
 
@@ -421,9 +423,15 @@ V8_EXPORT_PRIVATE Handle<String> SourceDialectPlainKey(Isolate* isolate,
 // --ignore-dialect-name-collisions is set.
 //
 // Objects that hold such keys are kept in dictionary mode, with
-// NameDictionary::may_have_dialect_collisions set. Load ICs do not cache
-// loads that could collide, and generic loads of flagged objects go to the
-// load IC runtime, so the check runs on every such load.
+// NameDictionary::may_have_dialect_collisions set. ICs do not cache accesses
+// that could collide, and generic accesses to flagged objects go to the
+// runtime, so the check runs on every such access. Global objects are not
+// flagged: their keys are checked when an IC misses, and adding a key that can
+// collide to a global object, or declaring it as a global lexical binding,
+// invalidates the property cell of the core name it collides with, which
+// global ICs and optimized code hold. Objects that hold such keys when the
+// first script in a dialect other than js-eng is compiled are found then, by a
+// walk of the heap.
 
 // Returns whether adding property |name| to |object| adds a key that can
 // collide in some dialect: a custom key, or a dialect's spelling of a core
@@ -445,13 +453,45 @@ V8_EXPORT_PRIVATE void SourceDialectNoteCollidableKey(Isolate* isolate,
 V8_EXPORT_PRIVATE void SourceDialectNoteKeys(Isolate* isolate,
                                              Handle<JSObject> object);
 
-// Checks a load of |name| that the calling JavaScript code makes from
-// |lookup_start|. Throws a TypeError if a key on the prototype chain, up to
-// the first object that has |name| as its own property, collides with
-// |name| in the caller's source dialect. Otherwise returns whether the load
-// IC can cache the load: false if such a key collides in another dialect.
-V8_EXPORT_PRIVATE Maybe<bool> SourceDialectCheckLoad(
-    Isolate* isolate, Handle<Object> lookup_start, Handle<Name> name);
+// Records that key |name| was added to |global|, as a property or a global
+// lexical binding: invalidates the property cells of the core names that it
+// can collide with.
+V8_EXPORT_PRIVATE void SourceDialectNoteGlobalKey(Isolate* isolate,
+                                                  Handle<JSGlobalObject> global,
+                                                  Handle<Name> name);
+
+// The keys that an access checks for collisions.
+enum class SourceDialectAccess {
+  // Loads, `in` and stores: keys on the prototype chain, up to the first
+  // object that has the property as its own.
+  kChain,
+  // Own property queries and deletes: keys of the object itself.
+  kOwn,
+};
+
+// Checks an access to |name| that the calling JavaScript code makes through
+// |lookup_start|. Throws a TypeError if a key that the access checks (see
+// SourceDialectAccess) collides with |name| in the caller's source dialect.
+// Otherwise returns whether an IC can cache the access: false if such a key
+// collides in another dialect, since megamorphic stub caches are shared by
+// code in every dialect.
+V8_EXPORT_PRIVATE Maybe<bool> SourceDialectCheckAccess(
+    Isolate* isolate, Handle<Object> lookup_start, Handle<Name> name,
+    SourceDialectAccess access = SourceDialectAccess::kChain);
+
+// Checks a load or store of global binding |name| by the calling JavaScript
+// code: throws a TypeError if the global object or a global lexical binding
+// holds the key that collides with |name| in the caller's source dialect.
+// Global ICs are per call site, so there is no other dialect to consider.
+V8_EXPORT_PRIVATE Maybe<bool> SourceDialectCheckGlobal(Isolate* isolate,
+                                                       Handle<Name> name);
+
+// Returns SourceDialectCallerKey(|receiver|, |key|), after checking the
+// access to it with SourceDialectCheckAccess. For builtins that take a key
+// and read it, or a property under it.
+V8_EXPORT_PRIVATE MaybeHandle<Object> SourceDialectCheckedCallerKey(
+    Isolate* isolate, Handle<Object> receiver, Handle<Object> key,
+    SourceDialectAccess access);
 
 }  // namespace internal
 }  // namespace v8

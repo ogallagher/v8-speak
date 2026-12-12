@@ -510,19 +510,13 @@ class V8_EXPORT_PRIVATE AccessorAssembler : public CodeStubAssembler {
   enum UseStubCache { kUseStubCache, kDontUseStubCache };
   // Loads from objects that may hold keys that collide between source
   // dialects go to |if_collidable| (|slow| if null), which must reach the
-  // load IC runtime; see SourceDialectCheckLoad.
+  // load IC runtime; see SourceDialectCheckAccess.
   void GenericPropertyLoad(TNode<HeapObject> lookup_start_object,
                            TNode<Map> lookup_start_object_map,
                            TNode<Int32T> lookup_start_object_instance_type,
                            const LoadICParameters* p, Label* slow,
                            UseStubCache use_stub_cache = kUseStubCache,
                            Label* if_collidable = nullptr);
-
-  // Goes to |if_collidable| if |object| has dictionary properties flagged by
-  // SourceDialectNoteCollidableKey.
-  void GotoIfSourceDialectCollidable(TNode<HeapObject> object, TNode<Map> map,
-                                     TNode<Int32T> instance_type,
-                                     Label* if_collidable);
 
   // Low-level helpers.
 

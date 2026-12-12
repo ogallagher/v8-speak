@@ -2806,6 +2806,7 @@ void JSObject::SetNormalizedProperty(Handle<JSObject> object, Handle<Name> name,
       dictionary =
           GlobalDictionary::Add(isolate, dictionary, name, cell, details);
       global_obj->set_global_dictionary(*dictionary, kReleaseStore);
+      SourceDialectNoteGlobalKey(isolate, global_obj, name);
     } else {
       PropertyCell::PrepareForAndSetValue(isolate, dictionary, entry, value,
                                           details);
@@ -3824,7 +3825,7 @@ void JSObject::MigrateSlowToFast(Handle<JSObject> object,
   Factory* factory = isolate->factory();
 
   // Objects that hold keys that can collide between source dialects stay in
-  // dictionary mode; see SourceDialectCheckLoad.
+  // dictionary mode; see SourceDialectCheckAccess.
   if constexpr (!V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
     if (object->property_dictionary().may_have_dialect_collisions()) return;
   }

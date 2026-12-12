@@ -3,11 +3,13 @@
 // found in the LICENSE file.
 
 #include "src/execution/isolate-inl.h"
+#include "src/execution/protectors-inl.h"
 #include "src/heap/factory.h"
 #include "src/heap/heap-inl.h"  // For ToBoolean. TODO(jkummerow): Drop.
 #include "src/objects/keys.h"
 #include "src/objects/module.h"
 #include "src/objects/objects-inl.h"
+#include "src/parsing/source-dialect-view.h"
 
 namespace v8 {
 namespace internal {
@@ -119,7 +121,22 @@ RUNTIME_FUNCTION(Runtime_ForInEnumerate) {
   HandleScope scope(isolate);
   DCHECK_EQ(1, args.length());
   Handle<JSReceiver> receiver = args.at<JSReceiver>(0);
-  RETURN_RESULT_OR_FAILURE(isolate, Enumerate(isolate, receiver));
+  Handle<HeapObject> result;
+  ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, result,
+                                     Enumerate(isolate, receiver));
+  // Dialect code passes each key through SourceDialectKeyName, which throws
+  // on collisions. js-eng code reads keys as they are, so its keys are
+  // checked here, once code in another dialect exists. Objects that may hold
+  // keys that collide are in dictionary mode, so they have no enum cache.
+  if (!Protectors::IsJsEngOnlyIntact(isolate) && result->IsFixedArray() &&
+      SourceDialectOfCaller(isolate) == SourceDialect::kJsEng) {
+    RETURN_FAILURE_ON_EXCEPTION(
+        isolate,
+        SourceDialectKeyNames(isolate, receiver,
+                              Handle<FixedArray>::cast(result),
+                              SourceDialect::kJsEng));
+  }
+  return *result;
 }
 
 

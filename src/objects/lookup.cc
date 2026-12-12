@@ -613,7 +613,7 @@ void LookupIterator::PrepareTransitionToDataProperty(
   if (!IsElement() &&
       SourceDialectIsCollidableKey(isolate_, receiver, name())) {
     // Objects that hold keys that can collide between source dialects are
-    // kept in dictionary mode; see SourceDialectCheckLoad.
+    // kept in dictionary mode; see SourceDialectCheckAccess.
     transition = Map::Normalize(isolate_, map, KEEP_INOBJECT_PROPERTIES,
                                 "SourceDialectCollidableKey");
   } else {
@@ -656,6 +656,7 @@ void LookupIterator::ApplyTransitionToDataProperty(
         GlobalDictionary::Add(isolate_, dictionary, name(), transition_cell(),
                               property_details_, &number_);
     global->set_global_dictionary(*dictionary, kReleaseStore);
+    SourceDialectNoteGlobalKey(isolate_, global, name());
 
     // Reload details containing proper enumeration index value.
     property_details_ = transition_cell()->property_details();

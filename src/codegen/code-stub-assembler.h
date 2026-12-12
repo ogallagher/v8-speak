@@ -2576,9 +2576,23 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
   TNode<Name> SourceDialectKeyOn(TNode<Context> context,
                                  TNode<Object> receiver, TNode<Name> key,
                                  TNode<Smi> source_dialect);
-  // SourceDialectKeyOn in the source dialect of the caller.
+  // SourceDialectKeyOn in the source dialect of the caller, checked for
+  // collisions (see SourceDialectCheckedCallerKey) once the JsEngOnly
+  // protector is invalid: on the prototype chain, or with |own| on |receiver|
+  // itself.
   TNode<Name> SourceDialectCallerKey(TNode<Context> context,
-                                     TNode<Object> receiver, TNode<Name> key);
+                                     TNode<Object> receiver, TNode<Name> key,
+                                     bool own = false);
+  TNode<Name> SourceDialectCallerOwnKey(TNode<Context> context,
+                                        TNode<Object> receiver,
+                                        TNode<Name> key) {
+    return SourceDialectCallerKey(context, receiver, key, true);
+  }
+  // Goes to |if_collidable| if |object| has dictionary properties flagged by
+  // SourceDialectNoteCollidableKey.
+  void GotoIfSourceDialectCollidable(TNode<HeapObject> object, TNode<Map> map,
+                                     TNode<Int32T> instance_type,
+                                     Label* if_collidable);
   // Returns |key| in js-eng, and SourceDialectKeyOn of ToName(|key|) in other
   // source dialects.
   TNode<Object> SourceDialectPropertyKeyOn(TNode<Context> context,

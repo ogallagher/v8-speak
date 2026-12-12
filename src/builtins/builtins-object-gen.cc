@@ -1397,7 +1397,8 @@ TF_BUILTIN(ObjectGetOwnPropertyDescriptor, ObjectBuiltinsAssembler) {
 
   // 2. Let key be ? ToPropertyKey(P).
   key = SourceDialectCallerKey(
-      context, object, CAST(CallBuiltin(Builtin::kToName, context, key)));
+      context, object, CAST(CallBuiltin(Builtin::kToName, context, key)),
+      true);
 
   // 3. Let desc be ? obj.[[GetOwnProperty]](key).
   TNode<Object> desc =
