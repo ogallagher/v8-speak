@@ -362,6 +362,9 @@ class InstantiateBytesResultResolver
             context, v8_str(isolate_, "instance"),
             Utils::ToLocal(i::Handle<i::Object>::cast(instance)))
         .Check();
+    i::SourceDialectNoteResult(
+        reinterpret_cast<i::Isolate*>(isolate_),
+        i::Handle<i::JSObject>::cast(Utils::OpenHandle(*result)));
 
     auto callback = reinterpret_cast<i::Isolate*>(isolate_)
                         ->wasm_async_resolve_promise_callback();

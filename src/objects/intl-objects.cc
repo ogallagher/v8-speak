@@ -32,6 +32,7 @@
 #include "src/objects/property-descriptor.h"
 #include "src/objects/smi.h"
 #include "src/objects/string.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/strings/string-case.h"
 #include "unicode/basictz.h"
 #include "unicode/brkiter.h"
@@ -504,7 +505,9 @@ Handle<JSObject> InnerAddElement(Isolate* isolate, Handle<JSArray> array,
 void Intl::AddElement(Isolate* isolate, Handle<JSArray> array, int index,
                       Handle<String> field_type_string, Handle<String> value) {
   // Same as $array[$index] = {type: $field_type_string, value: $value};
-  InnerAddElement(isolate, array, index, field_type_string, value);
+  Handle<JSObject> element =
+      InnerAddElement(isolate, array, index, field_type_string, value);
+  SourceDialectNoteResult(isolate, element);
 }
 
 void Intl::AddElement(Isolate* isolate, Handle<JSArray> array, int index,
@@ -519,6 +522,7 @@ void Intl::AddElement(Isolate* isolate, Handle<JSArray> array, int index,
       InnerAddElement(isolate, array, index, field_type_string, value);
   JSObject::AddProperty(isolate, element, additional_property_name,
                         additional_property_value, NONE);
+  SourceDialectNoteResult(isolate, element);
 }
 
 namespace {

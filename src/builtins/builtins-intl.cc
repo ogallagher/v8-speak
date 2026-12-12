@@ -34,10 +34,22 @@
 #include "src/objects/option-utils.h"
 #include "src/objects/property-descriptor.h"
 #include "src/objects/smi.h"
+#include "src/parsing/source-dialect-view.h"
 #include "unicode/brkiter.h"
 
 namespace v8 {
 namespace internal {
+
+namespace {
+
+// Returns |options|, the result of a resolvedOptions() method, marked as a
+// builtin's result (see SourceDialectNoteResult).
+Object ResolvedOptionsResult(Isolate* isolate, Handle<JSObject> options) {
+  SourceDialectNoteResult(isolate, options);
+  return *options;
+}
+
+}  // namespace
 
 BUILTIN(StringPrototypeToUpperCaseIntl) {
   HandleScope scope(isolate);
@@ -107,8 +119,11 @@ BUILTIN(DateTimeFormatPrototypeResolvedOptions) {
       isolate, date_time_format,
       JSDateTimeFormat::UnwrapDateTimeFormat(isolate, format_holder));
 
-  RETURN_RESULT_OR_FAILURE(
-      isolate, JSDateTimeFormat::ResolvedOptions(isolate, date_time_format));
+  Handle<JSObject> options;
+  ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+      isolate, options,
+      JSDateTimeFormat::ResolvedOptions(isolate, date_time_format));
+  return ResolvedOptionsResult(isolate, options);
 }
 
 BUILTIN(DateTimeFormatSupportedLocalesOf) {
@@ -361,7 +376,8 @@ BUILTIN(DisplayNamesPrototypeResolvedOptions) {
   HandleScope scope(isolate);
   CHECK_RECEIVER(JSDisplayNames, holder,
                  "Intl.DisplayNames.prototype.resolvedOptions");
-  return *JSDisplayNames::ResolvedOptions(isolate, holder);
+  return ResolvedOptionsResult(
+      isolate, JSDisplayNames::ResolvedOptions(isolate, holder));
 }
 
 BUILTIN(DisplayNamesSupportedLocalesOf) {
@@ -397,7 +413,8 @@ BUILTIN(DurationFormatPrototypeResolvedOptions) {
   HandleScope scope(isolate);
   CHECK_RECEIVER(JSDurationFormat, holder,
                  "Intl.DurationFormat.prototype.resolvedOptions");
-  return *JSDurationFormat::ResolvedOptions(isolate, holder);
+  return ResolvedOptionsResult(
+      isolate, JSDurationFormat::ResolvedOptions(isolate, holder));
 }
 
 BUILTIN(DurationFormatSupportedLocalesOf) {
@@ -453,7 +470,8 @@ BUILTIN(NumberFormatPrototypeResolvedOptions) {
       isolate, number_format,
       JSNumberFormat::UnwrapNumberFormat(isolate, number_format_holder));
 
-  return *JSNumberFormat::ResolvedOptions(isolate, number_format);
+  return ResolvedOptionsResult(
+      isolate, JSNumberFormat::ResolvedOptions(isolate, number_format));
 }
 
 BUILTIN(NumberFormatPrototypeFormatNumber) {
@@ -641,7 +659,8 @@ BUILTIN(ListFormatPrototypeResolvedOptions) {
   HandleScope scope(isolate);
   CHECK_RECEIVER(JSListFormat, format_holder,
                  "Intl.ListFormat.prototype.resolvedOptions");
-  return *JSListFormat::ResolvedOptions(isolate, format_holder);
+  return ResolvedOptionsResult(
+      isolate, JSListFormat::ResolvedOptions(isolate, format_holder));
 }
 
 BUILTIN(ListFormatSupportedLocalesOf) {
@@ -898,7 +917,8 @@ BUILTIN(RelativeTimeFormatPrototypeResolvedOptions) {
   HandleScope scope(isolate);
   CHECK_RECEIVER(JSRelativeTimeFormat, format_holder,
                  "Intl.RelativeTimeFormat.prototype.resolvedOptions");
-  return *JSRelativeTimeFormat::ResolvedOptions(isolate, format_holder);
+  return ResolvedOptionsResult(
+      isolate, JSRelativeTimeFormat::ResolvedOptions(isolate, format_holder));
 }
 
 bool IsFastLocale(Object maybe_locale) {
@@ -948,7 +968,8 @@ BUILTIN(PluralRulesPrototypeResolvedOptions) {
   HandleScope scope(isolate);
   CHECK_RECEIVER(JSPluralRules, plural_rules_holder,
                  "Intl.PluralRules.prototype.resolvedOptions");
-  return *JSPluralRules::ResolvedOptions(isolate, plural_rules_holder);
+  return ResolvedOptionsResult(
+      isolate, JSPluralRules::ResolvedOptions(isolate, plural_rules_holder));
 }
 
 BUILTIN(PluralRulesPrototypeSelect) {
@@ -1042,7 +1063,8 @@ BUILTIN(CollatorPrototypeResolvedOptions) {
   HandleScope scope(isolate);
   CHECK_RECEIVER(JSCollator, collator_holder,
                  "Intl.Collator.prototype.resolvedOptions");
-  return *JSCollator::ResolvedOptions(isolate, collator_holder);
+  return ResolvedOptionsResult(
+      isolate, JSCollator::ResolvedOptions(isolate, collator_holder));
 }
 
 BUILTIN(CollatorSupportedLocalesOf) {
@@ -1153,7 +1175,8 @@ BUILTIN(SegmenterPrototypeResolvedOptions) {
   HandleScope scope(isolate);
   CHECK_RECEIVER(JSSegmenter, segmenter,
                  "Intl.Segmenter.prototype.resolvedOptions");
-  return *JSSegmenter::ResolvedOptions(isolate, segmenter);
+  return ResolvedOptionsResult(
+      isolate, JSSegmenter::ResolvedOptions(isolate, segmenter));
 }
 
 // ecma402 #sec-intl.segmenter.prototype.segment
@@ -1209,7 +1232,8 @@ BUILTIN(V8BreakIteratorPrototypeResolvedOptions) {
   HandleScope scope(isolate);
   CHECK_RECEIVER(JSV8BreakIterator, break_iterator,
                  "Intl.v8BreakIterator.prototype.resolvedOptions");
-  return *JSV8BreakIterator::ResolvedOptions(isolate, break_iterator);
+  return ResolvedOptionsResult(
+      isolate, JSV8BreakIterator::ResolvedOptions(isolate, break_iterator));
 }
 
 BUILTIN(V8BreakIteratorPrototypeAdoptText) {

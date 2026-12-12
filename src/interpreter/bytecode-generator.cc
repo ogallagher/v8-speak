@@ -3979,7 +3979,8 @@ void BytecodeGenerator::BuildDialectSuperKey(Register home_object,
 void BytecodeGenerator::BuildDialectClassKey(
     Register super_class, Register key,
     const ClassLiteral::Property* property) {
-  if (!property->key()->IsDialectName()) return;
+  // Dialect names, and keys computed at runtime in dialect code (`[k]`).
+  if (!NeedsDialectKey(property->key())) return;
   RegisterAllocationScope register_scope(this);
   RegisterList args = register_allocator()->NewRegisterList(4);
   builder()

@@ -351,6 +351,8 @@ namespace internal {
   F(SourceDialectSuperKey, 3, 1)                                       \
   F(SourceDialectCheckedCallerKey, 3, 1)                               \
   F(SourceDialectCheckAccess, 3, 1)                                    \
+  F(SourceDialectSetFunctionName, 3, 1)                                \
+  F(SourceDialectNoteResult, 1, 1)                                     \
   F(ObjectValues, 1, 1)                                                \
   F(ObjectValuesSkipFastPath, 1, 1)                                    \
   F(OptimizeObjectForAddingMultipleProperties, 2, 1)                   \

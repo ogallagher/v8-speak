@@ -1280,15 +1280,18 @@ RUNTIME_FUNCTION(Runtime_DefineAccessorPropertyUnchecked) {
   return ReadOnlyRoots(isolate).undefined_value();
 }
 
-RUNTIME_FUNCTION(Runtime_SetFunctionName) {
-  HandleScope scope(isolate);
-  DCHECK_EQ(2, args.length());
-  Handle<Object> value = args.at(0);
-  Handle<Name> name = args.at<Name>(1);
+namespace {
+
+// Names |function|, the value of a member of a literal, after its key |name|.
+// |holder| is the object that source dialect code resolved a computed key on,
+// or undefined (see SourceDialectMemberFunctionName).
+Object SetMemberFunctionName(Isolate* isolate, Handle<Object> value,
+                             Handle<Name> name, Handle<Object> holder) {
   DCHECK(value->IsJSFunction());
   Handle<JSFunction> function = Handle<JSFunction>::cast(value);
   DCHECK(!function->shared().HasSharedName());
   Handle<Map> function_map(function->map(), isolate);
+  name = SourceDialectMemberFunctionName(isolate, function, holder, name);
   if (!JSFunction::SetName(function, name,
                            isolate->factory()->empty_string())) {
     return ReadOnlyRoots(isolate).exception();
@@ -1297,6 +1300,35 @@ RUNTIME_FUNCTION(Runtime_SetFunctionName) {
   DCHECK_IMPLIES(!IsClassConstructor(function->shared().kind()),
                  *function_map == function->map());
   return *value;
+}
+
+}  // namespace
+
+RUNTIME_FUNCTION(Runtime_SetFunctionName) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(2, args.length());
+  return SetMemberFunctionName(isolate, args.at(0), args.at<Name>(1),
+                               isolate->factory()->undefined_value());
+}
+
+// Names a function that is the value of a class field after the field's key,
+// as source dialect code shows the key on |holder|, the object that gets the
+// field; see SourceDialectMemberFunctionName.
+RUNTIME_FUNCTION(Runtime_SourceDialectSetFunctionName) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(3, args.length());
+  return SetMemberFunctionName(isolate, args.at(0), args.at<Name>(1),
+                               args.at(2));
+}
+
+// Marks |result|, an object that a builtin created as its result; see
+// SourceDialectNoteResult.
+RUNTIME_FUNCTION(Runtime_SourceDialectNoteResult) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(1, args.length());
+  Handle<JSObject> result = args.at<JSObject>(0);
+  SourceDialectNoteResult(isolate, result);
+  return *result;
 }
 
 RUNTIME_FUNCTION(Runtime_DefineKeyedOwnPropertyInLiteral) {

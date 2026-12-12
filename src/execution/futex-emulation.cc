@@ -17,6 +17,7 @@
 #include "src/objects/js-array-buffer-inl.h"
 #include "src/objects/js-promise-inl.h"
 #include "src/objects/objects-inl.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/tasks/cancelable-task.h"
 
 namespace v8 {
@@ -648,6 +649,7 @@ Object FutexEmulation::WaitAsync(Isolate* isolate,
       break;
   }
 
+  SourceDialectNoteResult(isolate, result);
   return *result;
 }
 

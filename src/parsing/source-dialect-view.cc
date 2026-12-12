@@ -19,6 +19,7 @@
 #include "src/objects/contexts-inl.h"
 #include "src/objects/descriptor-array-inl.h"
 #include "src/objects/dictionary-inl.h"
+#include "src/objects/feedback-vector-inl.h"
 #include "src/objects/fixed-array-inl.h"
 #include "src/objects/hash-table-inl.h"
 #include "src/objects/js-array-inl.h"
@@ -37,6 +38,10 @@
 #include "src/objects/transitions-inl.h"
 #include "src/parsing/parse-info.h"
 #include "src/roots/roots-inl.h"
+
+#ifdef V8_ENABLE_MAGLEV
+#include "src/maglev/maglev-concurrent-dispatcher.h"
+#endif  // V8_ENABLE_MAGLEV
 
 namespace v8 {
 namespace internal {
@@ -229,9 +234,35 @@ bool IsBuiltinObject(Isolate* isolate, Handle<JSReceiver> holder) {
       native_context->source_dialect_builtin_objects(), *holder);
 }
 
+// Returns whether |holder|'s own data property, which |it| found, is one that
+// a builtin created before it marked |holder| as its result (see
+// SourceDialectNoteResult): one that precedes the marker in the order the
+// properties were added. For fast-mode objects, that order is in the map.
+bool IsResultProperty(Isolate* isolate, Handle<JSReceiver> holder,
+                      LookupIterator* it) {
+  if (it->state() != LookupIterator::DATA || !holder->IsJSObject()) {
+    return false;
+  }
+  Object symbol = isolate->heap()->source_dialect_result_symbol();
+  if (!symbol.IsSymbol()) return false;
+  LookupIterator marker(isolate, holder, handle(Symbol::cast(symbol), isolate),
+                        holder, LookupIterator::OWN_SKIP_INTERCEPTOR);
+  if (marker.state() != LookupIterator::DATA) return false;
+  if (Handle<JSObject>::cast(holder)->HasFastProperties()) {
+    Map map = holder->map();
+    DescriptorArray descriptors = map.instance_descriptors(isolate);
+    InternalIndex property = descriptors.Search(*it->GetName(), map);
+    InternalIndex marker_index = descriptors.Search(Symbol::cast(symbol), map);
+    return property.is_found() && marker_index.is_found() &&
+           property.as_int() < marker_index.as_int();
+  }
+  return it->property_details().dictionary_index() <
+         marker.property_details().dictionary_index();
+}
+
 // Returns whether |holder|'s own property |name|, which |it| found, is one
-// the engine creates on objects of |holder|'s kind. The answer depends only
-// on |holder|'s map.
+// the engine creates on objects of |holder|'s kind, or on |holder| as a
+// builtin's result. The answer depends only on |holder|'s map.
 bool IsEngineDefinedByKind(Isolate* isolate, Handle<JSReceiver> holder,
                            Handle<String> name, uint8_t categories,
                            LookupIterator* it) {
@@ -249,9 +280,11 @@ bool IsEngineDefinedByKind(Isolate* isolate, Handle<JSReceiver> holder,
   // Data properties the engine creates on instances.
   Factory* factory = isolate->factory();
   if (holder->IsJSError()) {
+    // AggregateError instances also get "errors".
     return name->Equals(*factory->message_string()) ||
            name->Equals(*factory->stack_string()) ||
-           name->Equals(*factory->cause_string());
+           name->Equals(*factory->cause_string()) ||
+           name->Equals(*factory->errors_string());
   }
   if (holder->IsJSRegExp()) return name->Equals(*factory->lastIndex_string());
   if (holder->IsJSArgumentsObject()) {
@@ -274,7 +307,14 @@ bool IsEngineDefinedByKind(Isolate* isolate, Handle<JSReceiver> holder,
       return name->Equals(*factory->raw_string());
     }
   }
-  return false;
+  // Proxy.revocable results.
+  if (holder->IsJSObject() &&
+      holder->GetCreationContext().ToHandle(&native_context) &&
+      holder->map() == native_context->proxy_revocable_result_map()) {
+    return name->Equals(*factory->proxy_string()) ||
+           name->Equals(*factory->revoke_string());
+  }
+  return IsResultProperty(isolate, holder, it);
 }
 
 // Returns whether a receiver's resolution can be cached for its map: the map
@@ -881,29 +921,38 @@ bool HasKeyThatMayCollide(Isolate* isolate, FixedArray tables,
   }
 }
 
-// Deprecates |map| and the maps that transition from it, as
-// Map::DeprecateTransitionTree does: map updates then build new maps for
-// their instances, and code that depends on the transitions deoptimizes.
-void DeprecateTransitionTree(Isolate* isolate, Map map) {
-  if (map.is_deprecated()) return;
-  TransitionsAccessor transitions(isolate, map);
-  int count = transitions.NumberOfTransitions();
-  for (int i = 0; i < count; ++i) {
-    DeprecateTransitionTree(isolate, transitions.GetTarget(i));
+// Returns the cell that retired transitions hold as their prototype validity
+// cell (see SourceDialectIsRetiredTransition), allocating it on first use.
+// Its value is never valid.
+Handle<Cell> EnsureRetiredTransitionCell(Isolate* isolate) {
+  Object cell = isolate->heap()->source_dialect_retired_transition_cell();
+  if (cell.IsCell()) return handle(Cell::cast(cell), isolate);
+  Handle<Cell> created =
+      isolate->factory()->NewCell(Smi::FromInt(Map::kPrototypeChainInvalid));
+  isolate->heap()->SetSourceDialectRetiredTransitionCell(*created);
+  return created;
+}
+
+// Deoptimizes all optimized code, after finishing the concurrent compilation
+// jobs that may have read the state that changed: Turbofan's are dropped, and
+// Maglev's are installed first, so that they are deoptimized too.
+void DeoptimizeAllCode(Isolate* isolate) {
+#ifdef V8_ENABLE_MAGLEV
+  if (isolate->maglev_concurrent_dispatcher()->is_enabled()) {
+    isolate->maglev_concurrent_dispatcher()->AwaitCompileJobs();
+    isolate->maglev_concurrent_dispatcher()->FinalizeFinishedJobs();
   }
-  DCHECK(map.CanBeDeprecated());
-  map.set_is_deprecated(true);
-  DependentCode::DeoptimizeDependencyGroups(isolate, map,
-                                            DependentCode::kTransitionGroup);
-  map.NotifyLeafMapLayoutChange(isolate);
+#endif  // V8_ENABLE_MAGLEV
+  Deoptimizer::DeoptimizeAll(isolate);
 }
 
 // Finds the objects that hold keys that can collide when the JsEngOnly
 // protector is invalidated, which were added without checks, and treats them
 // as if they were added now: flags the objects that hold them, retires the
-// map transitions that add them (which ICs, generic stores and optimized code
-// would otherwise follow), and invalidates the property cells of global core
-// names that they collide with.
+// map transitions that add them (which ICs, generic stores, the JSON parser
+// and optimized code would otherwise follow; see
+// SourceDialectIsRetiredTransition), and invalidates what global ICs and
+// optimized code hold for global core names that they collide with.
 void NoteExistingCollidableKeys(Isolate* isolate) {
   if (v8_flags.ignore_dialect_name_collisions) return;
   HandleScope scope(isolate);
@@ -917,7 +966,10 @@ void NoteExistingCollidableKeys(Isolate* isolate) {
     for (HeapObject object = iterator.Next(); !object.is_null();
          object = iterator.Next()) {
       if (object.IsMap()) {
-        // A transition that adds a key that may collide.
+        // A transition that adds a key that may collide. Whether it can
+        // collide depends on the receiver, so it is retired rather than
+        // deprecated: objects that hold the key where it cannot collide keep
+        // their maps.
         Map map = Map::cast(object);
         if (!map.is_dictionary_map() && !map.is_deprecated() &&
             !map.is_prototype_map() && map.NumberOfOwnDescriptors() > 0 &&
@@ -954,18 +1006,14 @@ void NoteExistingCollidableKeys(Isolate* isolate) {
     SourceDialectNoteKeys(isolate, object);
     changed |= MayHoldCollisionKeys(*object);
   }
-  for (Handle<Map> map : transitions) {
-    if (map->is_deprecated()) continue;
-    changed = true;
-    if (map->CanBeDeprecated()) {
-      // ICs and generic stores miss on deprecated transition targets, and
-      // the next store adds the key through the runtime, which checks it.
-      DeprecateTransitionTree(isolate, *map);
-    } else if (map->prototype().IsJSObject()) {
-      // Transition handlers check the validity cell of the prototype chain.
-      JSObject::InvalidatePrototypeChains(
-          JSObject::cast(map->prototype()).map());
+  if (!transitions.empty()) {
+    // Stores that follow the transitions miss, and the next store of the key
+    // adds it through the runtime, which checks it.
+    Handle<Cell> retired = EnsureRetiredTransitionCell(isolate);
+    for (Handle<Map> map : transitions) {
+      map->set_prototype_validity_cell(*retired, kRelaxedStore);
     }
+    changed = true;
   }
   for (Handle<JSGlobalObject> global : globals) {
     std::vector<Handle<String>> keys;
@@ -1001,7 +1049,7 @@ void NoteExistingCollidableKeys(Isolate* isolate) {
   // Optimized code may inline map transitions and literal boilerplates that
   // add keys that can collide, and megamorphic stub caches may hold handlers
   // for them.
-  Deoptimizer::DeoptimizeAll(isolate);
+  DeoptimizeAllCode(isolate);
   isolate->load_stub_cache()->Clear();
   isolate->store_stub_cache()->Clear();
 }
@@ -1376,6 +1424,50 @@ void ForEachCollidingCoreIdentifier(Isolate* isolate, Handle<String> key,
   }
 }
 
+// Resets the global IC feedback that holds the global lexical binding of
+// |name| in |global|'s native context, if there is one: global ICs cache its
+// slot, which nothing else invalidates, since lexical bindings cannot be
+// deleted. Deoptimizes optimized code, which may hold the slot or its value,
+// if any feedback held it. Feedback of other native contexts that holds the
+// same slot indices is reset too, which only costs it a miss.
+void InvalidateGlobalLexicalBinding(Isolate* isolate,
+                                    Handle<JSGlobalObject> global,
+                                    Handle<String> name) {
+  Handle<ScriptContextTable> script_contexts(
+      global->native_context().script_context_table(), isolate);
+  VariableLookupResult lookup_result;
+  if (!script_contexts->Lookup(name, &lookup_result)) return;
+  std::vector<std::pair<Handle<FeedbackVector>, FeedbackSlot>> slots;
+  {
+    HeapObjectIterator iterator(isolate->heap());
+    for (HeapObject object = iterator.Next(); !object.is_null();
+         object = iterator.Next()) {
+      if (!object.IsFeedbackVector()) continue;
+      FeedbackVector vector = FeedbackVector::cast(object);
+      FeedbackMetadataIterator slot_iterator(vector.metadata());
+      while (slot_iterator.HasNext()) {
+        FeedbackSlot slot = slot_iterator.Next();
+        if (!IsGlobalICKind(slot_iterator.kind())) continue;
+        // See FeedbackNexus::ConfigureLexicalVarMode.
+        MaybeObject feedback = vector.Get(slot);
+        if (!feedback->IsSmi()) continue;
+        int config = feedback->ToSmi().value();
+        if (static_cast<int>(FeedbackNexus::ContextIndexBits::decode(
+                config)) == lookup_result.context_index &&
+            static_cast<int>(FeedbackNexus::SlotIndexBits::decode(config)) ==
+                lookup_result.slot_index) {
+          slots.emplace_back(handle(vector, isolate), slot);
+        }
+      }
+    }
+  }
+  if (slots.empty()) return;
+  for (const auto& [vector, slot] : slots) {
+    FeedbackNexus(vector, slot).ConfigureUninitialized();
+  }
+  DeoptimizeAllCode(isolate);
+}
+
 }  // namespace
 
 void SourceDialectNoteGlobalKey(Isolate* isolate,
@@ -1389,12 +1481,47 @@ void SourceDialectNoteGlobalKey(Isolate* isolate,
       isolate->factory()->InternalizeString(Handle<String>::cast(name));
   ForEachCollidingCoreIdentifier(
       isolate, key, [&](CoreIdentifierIndex index) {
-        // Global ICs and optimized code that hold the cell of the core name
-        // miss or deoptimize, and the next access checks the key.
-        JSGlobalObject::InvalidatePropertyCell(
-            global,
-            InternalizeSpelling(isolate, CoreIdentifierCanonicalName(index)));
+        // Global ICs and optimized code that hold the cell or the global
+        // lexical binding of the core name miss or deoptimize, and the next
+        // access checks the key.
+        Handle<String> canonical =
+            InternalizeSpelling(isolate, CoreIdentifierCanonicalName(index));
+        JSGlobalObject::InvalidatePropertyCell(global, canonical);
+        InvalidateGlobalLexicalBinding(isolate, global, canonical);
       });
+}
+
+bool SourceDialectIsRetiredTransition(Isolate* isolate, Map transition) {
+  // The main thread stores the cell with a release store.
+  Object cell =
+      isolate->roots_table()
+          .slot(RootIndex::kSourceDialectRetiredTransitionCell)
+          .Acquire_Load();
+  return cell.IsCell() && transition.prototype_validity_cell(kRelaxedLoad) == cell;
+}
+
+Handle<Name> SourceDialectMemberFunctionName(Isolate* isolate,
+                                             Handle<JSFunction> function,
+                                             Handle<Object> holder,
+                                             Handle<Name> key) {
+  if (Protectors::IsJsEngOnlyIntact(isolate) || !key->IsString()) return key;
+  return Handle<Name>::cast(
+      SourceDialectCallbackKey(isolate, function, holder, key));
+}
+
+void SourceDialectNoteResult(Isolate* isolate, Handle<JSObject> result) {
+  if (Protectors::IsJsEngOnlyIntact(isolate)) return;
+  Handle<Symbol> marker;
+  Object symbol = isolate->heap()->source_dialect_result_symbol();
+  if (symbol.IsSymbol()) {
+    marker = handle(Symbol::cast(symbol), isolate);
+  } else {
+    marker = isolate->factory()->NewPrivateSymbol();
+    isolate->heap()->SetSourceDialectResultSymbol(*marker);
+  }
+  // Private symbols are not property keys that code can see.
+  JSObject::AddProperty(isolate, result, marker,
+                        isolate->factory()->true_value(), DONT_ENUM);
 }
 
 MaybeHandle<Object> SourceDialectCheckedCallerKey(Isolate* isolate,

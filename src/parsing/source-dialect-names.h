@@ -106,6 +106,11 @@ inline bool SourceDialectIsVocabularyWord(SourceDialect source_dialect,
          kind == SourceDialectView::Kind::kCustomKey;
 }
 
+// The |categories| of SourceDialectViewName for a position where every core
+// identifier is core, such as the keys of import attributes, which the host
+// reads by their canonical names.
+constexpr uint8_t kSourceDialectEveryCoreIdentifier = 0xFF;
+
 inline const AstRawString* SourceDialectViewName(
     AstValueFactory* ast_value_factory, SourceDialect source_dialect,
     const AstRawString* name, uint8_t categories) {
@@ -114,7 +119,10 @@ inline const AstRawString* SourceDialectViewName(
   if (view.kind != Kind::kCanonicalName && view.kind != Kind::kCustomKey) {
     return name;
   }
-  if ((CoreIdentifierCategories(view.index) & categories) == 0) return name;
+  if (categories != kSourceDialectEveryCoreIdentifier &&
+      (CoreIdentifierCategories(view.index) & categories) == 0) {
+    return name;
+  }
   const char* canonical = CoreIdentifierCanonicalName(view.index);
   if (view.kind == Kind::kCanonicalName) {
     // Canonical names are ASCII, so the scanner gives them as one-byte

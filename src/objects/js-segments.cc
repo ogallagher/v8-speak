@@ -20,6 +20,7 @@
 #include "src/objects/js-segments-inl.h"
 #include "src/objects/managed-inl.h"
 #include "src/objects/objects-inl.h"
+#include "src/parsing/source-dialect-view.h"
 #include "unicode/brkiter.h"
 
 namespace v8 {
@@ -168,6 +169,7 @@ MaybeHandle<Object> JSSegments::CreateSegmentDataObject(
     DCHECK(maybe_create_is_word_like.FromJust());
     USE(maybe_create_is_word_like);
   }
+  SourceDialectNoteResult(isolate, result);
   return result;
 }
 

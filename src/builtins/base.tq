@@ -1891,6 +1891,18 @@ extern transitioning runtime SetOwnPropertyIgnoreAttributes(
 namespace runtime {
 extern runtime
 GetDerivedMap(Context, JSFunction, JSReceiver, JSAny): Map;
+extern runtime
+SourceDialectNoteResult(implicit context: Context)(JSObject): JSObject;
+}
+
+// Marks |result|, an object that a builtin created as its result, once a
+// script in a source dialect other than js-eng exists (see
+// SourceDialectNoteResult).
+macro NoteSourceDialectResult(implicit context: Context)(result: JSObject):
+    void {
+  if (IsJsEngOnlyProtectorCellInvalid()) {
+    runtime::SourceDialectNoteResult(result);
+  }
 }
 extern macro IsDeprecatedMap(Map): bool;
 

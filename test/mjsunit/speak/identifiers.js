@@ -514,6 +514,78 @@ clase extiende nulo { pega() {} }]
                Object.getOwnPropertyNames(Nula.prototype).sort());
 }
 
+// Computed class member keys are resolved like other class member names,
+// when the class is defined, from its parent. Their functions are named after
+// the keys as the class's dialect shows them.
+{
+  const [MiArreglo, ConCampos, MiError, Simple, Propio] =
+      evalWithDialect('js-spa', `
+const pega = 'pega', une = 'une', desde = 'desde', de = 'de',
+    mensaje = 'mensaje', push = 'push';
+[clase extiende Arreglo {
+  [pega](x) { devuelve super.pega(x * 10); }
+  [une]() { devuelve 'unido'; }
+  estático [desde]() { devuelve 'propio'; }
+},
+clase extiende Arreglo {
+  [une] = () => 'campo';
+  estático [de] = () => 'estático';
+},
+clase extiende Error {
+  lee [mensaje]() { devuelve 'leído'; }
+},
+clase { [pega]() {} estático [desde]() {} },
+clase extiende Arreglo { [push]() { devuelve 'propio'; } }]
+`);
+  // Array.prototype.push and join, and Array.from.
+  assertEquals(['constructor', 'join', 'push'],
+               Object.getOwnPropertyNames(MiArreglo.prototype).sort());
+  const a = new MiArreglo();
+  assertEquals(1, a.push(1));
+  assertEquals(10, a[0]);
+  assertEquals('unido', a.join());
+  assertEquals('propio', MiArreglo.from());
+  assertEquals('pega', MiArreglo.prototype.push.name);
+  assertEquals('une', MiArreglo.prototype.join.name);
+  assertEquals('desde', MiArreglo.from.name);
+  // Fields, on instances and on the class.
+  const c = new ConCampos();
+  assertTrue(c.hasOwnProperty('join'));
+  assertEquals('campo', c.join());
+  assertEquals('une', c.join.name);
+  assertEquals('estático', ConCampos.of());
+  assertEquals('de', ConCampos.of.name);
+  // Error.prototype.message.
+  assertEquals('leído', new MiError().message);
+  assertEquals('get mensaje',
+               Object.getOwnPropertyDescriptor(MiError.prototype, 'message')
+                   .get.name);
+  // Without a builtin parent, as written.
+  assertEquals(['constructor', 'pega'],
+               Object.getOwnPropertyNames(Simple.prototype).sort());
+  assertTrue(Simple.hasOwnProperty('desde'));
+  // A canonical name that js-spa spells differently is a custom key where the
+  // core name is engine-defined, and its function is named as written. It
+  // collides where js-eng code reads or lists the core name.
+  assertEquals([['constructor', 'push'], 'push', 'propio', 1],
+               evalWithDialect('js-spa', `
+(C) => [Objeto.leeNombresPropiedadesPropias(C.prototipo).ordena(),
+        C.prototipo.push.nombre, nuevo C().push(), nuevo C().pega(1)]
+`)(Propio));
+  assertThrows(() => Object.getOwnPropertyNames(Propio.prototype), TypeError);
+  assertThrows(() => new Propio().push, TypeError);
+  // Symbols are keys as they are.
+  const C = evalWithDialect('js-spa', `
+(s) => clase { [s]() { devuelve 'símbolo'; } }
+`)(Symbol.iterator);
+  assertEquals('símbolo', new C()[Symbol.iterator]());
+}
+// A computed static key that stands for "prototype" throws, as in js-eng.
+assertThrows(() => evalWithDialect('js-spa', `
+const p = 'prototipo';
+(clase { estático [p]() {} })
+`), TypeError);
+
 // Super property names are resolved on the object where the lookup starts.
 {
   const o = evalWithDialect('js-spa', `
@@ -882,6 +954,59 @@ Arreglo.prototipo.pega.llama(pila, 'x', 'y');
   assertEquals([], Array.from({longitud: 2}));
 }
 
+// Objects that builtins create as their results have engine-defined
+// properties: dialect code reads them through its spellings, and lists them
+// in its spellings. Properties that code adds to them later are as written.
+{
+  let asentadas;
+  evalWithDialect('js-spa', `
+Promesa.todasAsentadas([Promesa.resuelve(1), Promesa.rechaza(2)])
+`).then((r) => { asentadas = r; });
+  %PerformMicrotaskCheckpoint();
+  assertEquals(
+      ['fulfilled', 1, 'rejected', 2, ['estado', 'razón']],
+      evalWithDialect('js-spa', `
+(r) => [r[0].estado, r[0].valor, r[1].estado, r[1].razón, Objeto.claves(r[1])]
+`)(asentadas));
+  // js-eng reads them by their canonical names.
+  assertEquals('fulfilled', asentadas[0].status);
+  assertEquals(['status', 'value'], Object.keys(asentadas[0]));
+
+  const exportaciones = WebAssembly.Module.exports(new WebAssembly.Module(
+      new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, 1, 7, 5, 1, 1,
+                      109, 2, 0])));
+  const espera = Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(4)), 0, 1);
+  const leidos = evalWithDialect('js-spa', `
+(exportaciones, espera) => {
+  const opciones = nuevo Intl.FormatoNúmero('en').opcionesResueltas();
+  const parte = nuevo Intl.FormatoNúmero('en').formateaAPartes(1)[0];
+  const segmento = nuevo Intl.Segmentador('en').segmenta('ab').containing(0);
+  const revocable = Proxy.revocable({}, {});
+  const semana = nuevo Intl.Local('en').infoSemana;
+  devuelve [
+    opciones.estilo, opciones.local, Objeto.claves(opciones).incluye('estilo'),
+    parte.tipo, parte.valor,
+    segmento.segmenta, segmento.índice, segmento.entrada,
+    tipode revocable.proxy, tipode revocable.revoca,
+    nuevo Intl.Local('en').infoTexto.dirección, semana.primerDía,
+    nuevo ErrorAgregado([1]).errores,
+    exportaciones[0].nombre, exportaciones[0].categoría,
+    espera.asinc, espera.valor];
+}
+`)(exportaciones, espera);
+  assertEquals(
+      ['decimal', 'en', true, 'integer', '1', 'a', 0, 'ab', 'object',
+       'function', 'ltr', 7, [1], 'm', 'memory', false, 'not-equal'],
+      leidos);
+
+  const opciones = new Intl.NumberFormat('en').resolvedOptions();
+  opciones.name = 'añadido';
+  assertEquals(['decimal', undefined, 'añadido'],
+               evalWithDialect('js-spa', `
+(o) => [o.estilo, o.nombre, o['name']]
+`)(opciones));
+}
+
 // Proxy traps see keys in their own dialect, and the keys an ownKeys trap
 // returns are resolved back on the target. A word resolves on a proxy as on
 // its target.
@@ -1220,4 +1345,33 @@ f;
   // Other globals do not collide.
   assertEquals('function', run('js-eng', 'typeof String'));
   assertEquals('function', run('js-spa', 'tipode Cadena'));
+}
+
+// A global lexical binding that reads cached before a colliding global was
+// declared collides like an uncached read.
+{
+  const realm = Realm.create();
+  const run = (dialect, source) =>
+      Realm.eval(realm, `//# sourceDialect=${dialect}\n${source}`);
+  const RealmTypeError = run('js-eng', 'TypeError');
+  run('js-eng', 'let parseInt = (s) => 9; let otra = 4;');
+  const lee = run('js-eng', '(function lee() { return parseInt("1"); })');
+  const leeOtra = run('js-eng', '(function leeOtra() { return otra; })');
+  const escribe = run('js-eng', '(function escribe(v) { parseInt = v; })');
+  for (const f of [lee, leeOtra, escribe]) %PrepareFunctionForOptimization(f);
+  const sinOptimizar = run('js-eng', '(function () { return parseInt("1"); })');
+  for (let i = 0; i < 2; i++) {
+    assertEquals(9, lee());
+    assertEquals(4, leeOtra());
+    escribe((s) => 9);
+    assertEquals(9, sinOptimizar());
+    for (const f of [lee, leeOtra, escribe]) %OptimizeFunctionOnNextCall(f);
+  }
+  run('js-spa', 'var parseInt = 2;');
+  assertThrows(() => lee(), RealmTypeError);
+  assertThrows(() => sinOptimizar(), RealmTypeError);
+  assertThrows(() => escribe(1), RealmTypeError);
+  assertThrows(() => run('js-eng', 'parseInt'), RealmTypeError);
+  assertEquals(4, leeOtra());
+  assertEquals(2, run('js-spa', 'parseInt'));
 }

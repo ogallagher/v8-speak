@@ -725,6 +725,12 @@ Handle<Object> JsonParser<Char>::BuildJsonObject(
         break;
       }
     }
+    // Keys that can collide between source dialects are added by the slow
+    // path below, which checks them; see SourceDialectIsRetiredTransition.
+    if (descriptor >= feedback_descriptors &&
+        SourceDialectIsRetiredTransition(isolate(), *target)) {
+      break;
+    }
 
     Handle<Object> value = property.value;
 

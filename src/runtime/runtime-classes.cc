@@ -141,7 +141,8 @@ template <typename Dictionary>
 MaybeHandle<Object> GetMethodAndSetName(Isolate* isolate,
                                         RuntimeArguments& args, Smi index,
                                         Handle<String> name_prefix,
-                                        Handle<Object> key) {
+                                        Handle<Object> key,
+                                        Handle<Object> parent) {
   int int_index = index.value();
 
   // Class constructor and prototype values do not require post processing.
@@ -158,6 +159,9 @@ MaybeHandle<Object> GetMethodAndSetName(Isolate* isolate,
     // property name is properly converted to Name. So, we can actually be smart
     // here and avoid converting Smi keys back to Name.
     Handle<Name> name = KeyToName<Dictionary>(isolate, key);
+    // A key that source dialect code computed was resolved on |parent|; the
+    // method is named as that code shows the key there.
+    name = SourceDialectMemberFunctionName(isolate, method, parent, name);
     if (!JSFunction::SetName(method, name, name_prefix)) {
       return MaybeHandle<Object>();
     }
@@ -202,9 +206,11 @@ Handle<Dictionary> ShallowCopyDictionaryTemplate(
   return dictionary;
 }
 
+// |parent| is the object that the keys of computed members were resolved on
+// (see SourceDialectResolveClassKey), or undefined.
 template <typename Dictionary>
 bool SubstituteValues(Isolate* isolate, Handle<Dictionary> dictionary,
-                      RuntimeArguments& args) {
+                      RuntimeArguments& args, Handle<Object> parent) {
   // Replace all indices with proper methods.
   ReadOnlyRoots roots(isolate);
   for (InternalIndex i : dictionary->IterateEntries()) {
@@ -221,7 +227,7 @@ bool SubstituteValues(Isolate* isolate, Handle<Dictionary> dictionary,
             isolate, result,
             GetMethodAndSetName<Dictionary>(isolate, args, Smi::cast(tmp),
                                             isolate->factory()->get_string(),
-                                            key),
+                                            key, parent),
             false);
         pair->set_getter(*result);
       }
@@ -232,7 +238,7 @@ bool SubstituteValues(Isolate* isolate, Handle<Dictionary> dictionary,
             isolate, result,
             GetMethodAndSetName<Dictionary>(isolate, args, Smi::cast(tmp),
                                             isolate->factory()->set_string(),
-                                            key),
+                                            key, parent),
             false);
         pair->set_setter(*result);
       }
@@ -242,7 +248,7 @@ bool SubstituteValues(Isolate* isolate, Handle<Dictionary> dictionary,
           isolate, result,
           GetMethodAndSetName<Dictionary>(isolate, args, Smi::cast(*value),
                                           isolate->factory()->empty_string(),
-                                          key),
+                                          key, parent),
           false);
       dictionary->ValueAtPut(i, *result);
     }
@@ -361,8 +367,9 @@ bool AddDescriptorsByTemplate(
 
   map->InitializeDescriptors(isolate, *descriptors);
   if (elements_dictionary->NumberOfElements() > 0) {
-    if (!SubstituteValues<NumberDictionary>(isolate, elements_dictionary,
-                                            args)) {
+    if (!SubstituteValues<NumberDictionary>(
+            isolate, elements_dictionary, args,
+            isolate->factory()->undefined_value())) {
       return false;
     }
     map->set_elements_kind(DICTIONARY_ELEMENTS);
@@ -441,8 +448,11 @@ bool AddDescriptorsByTemplate(
     }
   }
 
-  // Replace all indices with proper methods.
-  if (!SubstituteValues<Dictionary>(isolate, properties_dictionary, args)) {
+  // Replace all indices with proper methods. Computed keys were resolved on
+  // the parent that |map| has as its prototype.
+  Handle<Object> parent(map->prototype(), isolate);
+  if (!SubstituteValues<Dictionary>(isolate, properties_dictionary, args,
+                                    parent)) {
     return false;
   }
 
@@ -450,7 +460,7 @@ bool AddDescriptorsByTemplate(
 
   if (elements_dictionary->NumberOfElements() > 0) {
     if (!SubstituteValues<NumberDictionary>(isolate, elements_dictionary,
-                                            args)) {
+                                            args, parent)) {
       return false;
     }
     map->set_elements_kind(DICTIONARY_ELEMENTS);

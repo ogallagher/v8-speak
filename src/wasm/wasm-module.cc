@@ -19,6 +19,7 @@
 #include "src/wasm/wasm-js.h"
 #include "src/wasm/wasm-module-builder.h"  // For {ZoneBuffer}.
 #include "src/wasm/wasm-objects-inl.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/wasm/wasm-result.h"
 #include "src/wasm/wasm-subtyping.h"
 
@@ -446,6 +447,7 @@ Handle<JSArray> GetImports(Isolate* isolate,
     if (!type_value.is_null()) {
       JSObject::AddProperty(isolate, entry, type_string, type_value, NONE);
     }
+    SourceDialectNoteResult(isolate, entry);
 
     storage->set(index, *entry);
   }
@@ -542,6 +544,7 @@ Handle<JSArray> GetExports(Isolate* isolate,
     if (!type_value.is_null()) {
       JSObject::AddProperty(isolate, entry, type_string, type_value, NONE);
     }
+    SourceDialectNoteResult(isolate, entry);
 
     storage->set(index, *entry);
   }

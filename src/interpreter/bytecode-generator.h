@@ -274,7 +274,8 @@ class BytecodeGenerator final : public AstVisitor<BytecodeGenerator> {
                             const Expression* key_expr);
   // Replaces the key in |key| of class member |property| with the key it
   // stands for, given the class's |super_class| (the hole without an extends
-  // clause; Runtime_SourceDialectClassKey), if it is a dialect name.
+  // clause; Runtime_SourceDialectClassKey), if NeedsDialectKey: a dialect
+  // name, or a key computed at runtime.
   void BuildDialectClassKey(Register super_class, Register key,
                             const ClassLiteral::Property* property);
   // Replaces the property key in the accumulator, a key of |object|, with the

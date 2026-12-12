@@ -1385,6 +1385,10 @@ ImportAssertions* Parser::ParseImportAssertClause() {
     } else {
       attribute_key = ParsePropertyName();
     }
+    // The host reads the keys by their canonical names, which a source
+    // dialect writes in its own spelling, as for the keys of options.
+    attribute_key =
+        DialectPropertyKey(attribute_key, kSourceDialectEveryCoreIdentifier);
 
     Scanner::Location location = scanner()->location();
 

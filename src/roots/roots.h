@@ -353,6 +353,11 @@ class Symbol;
   V(FixedArray, source_dialect_view_tables, SourceDialectViewTables)        \
   /* Resolved dialect name keys, allocated on first use, cleared by GC */   \
   V(FixedArray, source_dialect_key_cache, SourceDialectKeyCache)            \
+  /* Validity cell of retired transitions, allocated on first use */        \
+  V(HeapObject, source_dialect_retired_transition_cell,                     \
+    SourceDialectRetiredTransitionCell)                                     \
+  /* Private symbol that marks builtin results, allocated on first use */   \
+  V(HeapObject, source_dialect_result_symbol, SourceDialectResultSymbol)    \
   IF_WASM(V, HeapObject, active_continuation, ActiveContinuation)           \
   IF_WASM(V, HeapObject, active_suspender, ActiveSuspender)                 \
   IF_WASM(V, WeakArrayList, js_to_wasm_wrappers, JSToWasmWrappers)          \

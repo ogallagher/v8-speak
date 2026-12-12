@@ -94,6 +94,7 @@
 #include "src/objects/source-text-module-inl.h"
 #include "src/objects/string-set-inl.h"
 #include "src/objects/visitors.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/profiler/heap-profiler.h"
 #include "src/profiler/tracing-cpu-profiler.h"
 #include "src/regexp/regexp-stack.h"
@@ -5166,7 +5167,12 @@ MaybeHandle<FixedArray> Isolate::GetImportAssertionsFromArgument(
 
   Handle<JSReceiver> import_assertions_argument_receiver =
       Handle<JSReceiver>::cast(import_assertions_argument);
-  Handle<Name> key = factory()->assert_string();
+  // The options and the assertions are read in the source dialect of the
+  // code that called import(), as static import attributes are: the keys
+  // that the host reads by their canonical names are in its spelling.
+  SourceDialect source_dialect = SourceDialectOfCaller(this);
+  Handle<Name> key = SourceDialectOptionKey(
+      this, import_assertions_argument_receiver, factory()->assert_string());
 
   Handle<Object> import_assertions_object;
   if (!JSReceiver::GetProperty(this, import_assertions_argument_receiver, key)
@@ -5221,8 +5227,9 @@ MaybeHandle<FixedArray> Isolate::GetImportAssertionsFromArgument(
       return MaybeHandle<FixedArray>();
     }
 
-    import_assertions_array->set((i * kAssertionEntrySizeForDynamicImport),
-                                 *assertion_key);
+    import_assertions_array->set(
+        (i * kAssertionEntrySizeForDynamicImport),
+        *SourceDialectToKey(this, source_dialect, assertion_key));
     import_assertions_array->set((i * kAssertionEntrySizeForDynamicImport) + 1,
                                  *assertion_value);
   }

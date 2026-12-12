@@ -410,6 +410,25 @@ V8_EXPORT_PRIVATE Handle<String> SourceDialectOptionKey(
 V8_EXPORT_PRIVATE Handle<String> SourceDialectPlainKey(Isolate* isolate,
                                                        Handle<String> key);
 
+// Returns the name that |function|, the value of a class member or field
+// whose key was computed, takes from |key|: the key as the code of
+// |function| would show it on |holder| (see SourceDialectKeyName), without
+// collision checks. So a key that a dialect resolved from its spelling of a
+// core name gives the spelling, and a custom key its name. |holder| is the
+// object the key was resolved on, or undefined.
+V8_EXPORT_PRIVATE Handle<Name> SourceDialectMemberFunctionName(
+    Isolate* isolate, Handle<JSFunction> function, Handle<Object> holder,
+    Handle<Name> key);
+
+// Marks |result|, an object that a builtin created and filled to return its
+// result (Promise.allSettled outcomes, Intl resolvedOptions(), ...), so that
+// the properties it has now count as engine-defined (see
+// SourceDialectResolveKey): dialect code reads them through its spellings.
+// Properties that are added later are not engine-defined. Does nothing while
+// the JsEngOnly protector is intact.
+V8_EXPORT_PRIVATE void SourceDialectNoteResult(Isolate* isolate,
+                                               Handle<JSObject> result);
+
 // Collision detection.
 //
 // A key that one dialect defined collides in dialect D where D would show it
@@ -428,10 +447,11 @@ V8_EXPORT_PRIVATE Handle<String> SourceDialectPlainKey(Isolate* isolate,
 // runtime, so the check runs on every such access. Global objects are not
 // flagged: their keys are checked when an IC misses, and adding a key that can
 // collide to a global object, or declaring it as a global lexical binding,
-// invalidates the property cell of the core name it collides with, which
-// global ICs and optimized code hold. Objects that hold such keys when the
-// first script in a dialect other than js-eng is compiled are found then, by a
-// walk of the heap.
+// invalidates what global ICs and optimized code hold for the core name it
+// collides with: its property cell, or its global lexical binding. Objects
+// that hold such keys when the first script in a dialect other than js-eng is
+// compiled are found then, by a walk of the heap, and the map transitions
+// that add such keys are retired (see SourceDialectIsRetiredTransition).
 
 // Returns whether adding property |name| to |object| adds a key that can
 // collide in some dialect: a custom key, or a dialect's spelling of a core
@@ -440,6 +460,19 @@ V8_EXPORT_PRIVATE Handle<String> SourceDialectPlainKey(Isolate* isolate,
 V8_EXPORT_PRIVATE bool SourceDialectIsCollidableKey(Isolate* isolate,
                                                     Handle<JSReceiver> object,
                                                     Handle<Name> name);
+
+// Returns whether |transition|, the target of a map transition, was retired
+// when the first script in a dialect other than js-eng was compiled: it adds
+// a key that can collide, and js-eng code made it without checks. Its
+// prototype validity cell is then the source_dialect_retired_transition_cell
+// root, which is never valid, so stores that check validity cells miss on it.
+// Stores that define own properties (object literals, class fields,
+// Object.fromEntries, spread), the JSON parser and optimized code check for
+// it here or against the root, and go to the runtime, which decides for each
+// receiver map whether the key can collide. A store IC that then follows the
+// transition replaces the cell. Safe to call from compiler threads.
+V8_EXPORT_PRIVATE bool SourceDialectIsRetiredTransition(Isolate* isolate,
+                                                        Map transition);
 
 // Records that |object|, which has dictionary properties, now holds a key
 // that can collide: flags its dictionary, and gives it a map of its own, so
@@ -455,7 +488,8 @@ V8_EXPORT_PRIVATE void SourceDialectNoteKeys(Isolate* isolate,
 
 // Records that key |name| was added to |global|, as a property or a global
 // lexical binding: invalidates the property cells of the core names that it
-// can collide with.
+// can collide with, and the global IC feedback and optimized code that hold
+// global lexical bindings of those names.
 V8_EXPORT_PRIVATE void SourceDialectNoteGlobalKey(Isolate* isolate,
                                                   Handle<JSGlobalObject> global,
                                                   Handle<Name> name);

@@ -1442,6 +1442,16 @@ void AccessorAssembler::HandleStoreICTransitionMapHandlerCase(
     TNode<Object> maybe_validity_cell =
         LoadObjectField(transition_map, Map::kPrototypeValidityCellOffset);
     CheckPrototypeValidityCell(maybe_validity_cell, miss);
+  } else {
+    // Stores that define own properties do not depend on the prototype
+    // chain, but they miss on transitions retired for adding keys that can
+    // collide between source dialects; see SourceDialectIsRetiredTransition.
+    GotoIf(TaggedEqual(
+               LoadObjectField(transition_map,
+                               Map::kPrototypeValidityCellOffset),
+               CodeAssembler::LoadRoot(
+                   RootIndex::kSourceDialectRetiredTransitionCell)),
+           miss);
   }
 
   TNode<Uint32T> bitfield3 = LoadMapBitField3(transition_map);
@@ -3502,6 +3512,23 @@ void AccessorAssembler::LoadGlobalIC_NoFeedback(TNode<Context> context,
   Label regular_load(this), throw_reference_error(this, Label::kDeferred);
 
   GotoIfNot(IsString(CAST(name)), &regular_load);
+  // Global lexical bindings of core names can collide with a global that
+  // another source dialect defined; LoadGlobalIC::Load checks them.
+  Label lookup_script_contexts(this), dialect_load(this, Label::kDeferred);
+  Branch(IsJsEngOnlyProtectorCellInvalid(), &dialect_load,
+         &lookup_script_contexts);
+  BIND(&dialect_load);
+  // |smi_typeof_mode| holds the feedback slot kind.
+  TNode<Smi> typeof_mode = SelectSmiConstant(
+      SmiEqual(smi_typeof_mode,
+               SmiConstant(static_cast<int>(
+                   FeedbackSlotKind::kLoadGlobalInsideTypeof))),
+      static_cast<int>(TypeofMode::kInside),
+      static_cast<int>(TypeofMode::kNotInside));
+  TailCallRuntime(Runtime::kLoadGlobalIC_Miss, context, name,
+                  TaggedIndexConstant(0), UndefinedConstant(), typeof_mode);
+
+  BIND(&lookup_script_contexts);
   ScriptContextTableLookup(CAST(name), native_context, &throw_reference_error,
                            &regular_load);
 
@@ -4180,8 +4207,10 @@ void AccessorAssembler::DefineKeyedOwnIC(const StoreICParameters* p) {
       GotoIfNot(needs_set_function_name, &did_set_function_name_if_needed);
 
       Comment("DefineKeyedOwnIC_set_function_name");
-      CallRuntime(Runtime::kSetFunctionName, p->context(), p->value(),
-                  p->name());
+      // Class fields; source dialect code resolved computed keys on a parent
+      // of the receiver (see SourceDialectMemberFunctionName).
+      CallRuntime(Runtime::kSourceDialectSetFunctionName, p->context(),
+                  p->value(), p->name(), p->receiver());
 
       Goto(&did_set_function_name_if_needed);
       BIND(&did_set_function_name_if_needed);

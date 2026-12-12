@@ -21,6 +21,7 @@
 #include "src/objects/managed-inl.h"
 #include "src/objects/objects-inl.h"
 #include "src/objects/option-utils.h"
+#include "src/parsing/source-dialect-view.h"
 #include "unicode/calendar.h"
 #include "unicode/char16ptr.h"
 #include "unicode/coll.h"
@@ -700,6 +701,7 @@ MaybeHandle<JSObject> JSLocale::TextInfo(Isolate* isolate,
             .FromJust());
 
   // Return info.
+  SourceDialectNoteResult(isolate, info);
   return info;
 }
 
@@ -772,6 +774,7 @@ MaybeHandle<JSObject> JSLocale::WeekInfo(Isolate* isolate,
             .FromJust());
 
   // Return info.
+  SourceDialectNoteResult(isolate, info);
   return info;
 }
 

@@ -37,6 +37,38 @@ function agregaClave(o, k, v) {
 for (let i = 0; i < 10; i++) agregaClave({}, 'p' + i, i);
 agregaClave({}, 'valor', 1);
 var materializaEnt = 3;
+// Stores that define own properties follow the same transitions without
+// checking the prototype chain: Object.fromEntries, spread, JSON.parse and
+// class fields, in ICs and optimized code.
+function desdeEntradas(v) {
+  return Object.fromEntries([['valor', v]]);
+}
+function esparce(o) {
+  return {...o, valor: 1};
+}
+function analiza(v) {
+  return JSON.parse(`{"p": 0, "valor": ${v}}`);
+}
+class ConCampo {
+  valor = 1;
+}
+function nuevoConCampo() {
+  return new ConCampo();
+}
+for (const f of [desdeEntradas, esparce, analiza, nuevoConCampo]) {
+  %PrepareFunctionForOptimization(f);
+}
+for (let i = 0; i < 3; i++) {
+  desdeEntradas(i);
+  esparce({p: i});
+  analiza(i);
+  nuevoConCampo();
+  if (i == 1) {
+    for (const f of [desdeEntradas, esparce, analiza, nuevoConCampo]) {
+      %OptimizeFunctionOnNextCall(f);
+    }
+  }
+}
 // A word that is not a core name on plain objects.
 const persona = {nombre: 'Ana'};
 
@@ -51,6 +83,15 @@ assertThrows(() => leeValor(conValor(4)), TypeError);
 assertThrows(() => leeValor(agregaValor({}, 5)), TypeError);
 assertThrows(() => leeValor(agregaClave({}, 'valor', 6)), TypeError);
 assertThrows(() => evalWithDialect('js-spa', `materializaEnt`), TypeError);
+for (let i = 0; i < 2; i++) {
+  assertThrows(() => leeValor(desdeEntradas(7)), TypeError);
+  assertThrows(() => leeValor(esparce({p: 1})), TypeError);
+  assertThrows(() => leeValor(analiza(8)), TypeError);
+  assertThrows(() => leeValor(nuevoConCampo()), TypeError);
+  // Transitions that add other keys stay in use.
+  assertEquals(1, Object.fromEntries([['p', 1]]).p);
+  assertEquals(0, JSON.parse('{"p": 0}').p);
+}
 // js-eng reads its own keys.
 assertEquals(1, g.nombre);
 assertEquals(1, datos.valor);

@@ -33,6 +33,7 @@ struct PromiseAllSettledWrapResultAsFulfilledFunctor {
 
     // 11. Perform ! CreateDataProperty(obj, "value", x).
     FastCreateDataProperty(obj, StringConstant('value'), value);
+    NoteSourceDialectResult(obj);
     return obj;
   }
 }
@@ -56,6 +57,7 @@ struct PromiseAllSettledWrapResultAsRejectedFunctor {
 
     // 11. Perform ! CreateDataProperty(obj, "reason", x).
     FastCreateDataProperty(obj, StringConstant('reason'), value);
+    NoteSourceDialectResult(obj);
     return obj;
   }
 }

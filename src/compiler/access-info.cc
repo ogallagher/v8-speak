@@ -19,6 +19,7 @@
 #include "src/objects/objects-inl.h"
 #include "src/objects/struct-inl.h"
 #include "src/objects/templates.h"
+#include "src/parsing/source-dialect-view.h"
 
 namespace v8 {
 namespace internal {
@@ -1078,6 +1079,11 @@ PropertyAccessInfo AccessInfoFactory::LookupTransition(
       TransitionsAccessor(isolate(), *map.object(), true)
           .SearchTransition(*name.object(), PropertyKind::kData, attrs);
   if (transition.is_null()) return Invalid();
+  // Transitions that add keys that can collide between source dialects are
+  // left to the runtime; see SourceDialectIsRetiredTransition.
+  if (SourceDialectIsRetiredTransition(isolate(), transition)) {
+    return Invalid();
+  }
   OptionalMapRef maybe_transition_map = TryMakeRef(broker(), transition);
   if (!maybe_transition_map.has_value()) return Invalid();
   MapRef transition_map = maybe_transition_map.value();
