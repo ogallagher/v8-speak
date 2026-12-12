@@ -2835,6 +2835,9 @@ void JSObject::SetNormalizedProperty(Handle<JSObject> object, Handle<Name> name,
         dictionary =
             NameDictionary::Add(isolate, dictionary, name, value, details);
         object->SetProperties(*dictionary);
+        if (SourceDialectIsCollidableKey(isolate, object, name)) {
+          SourceDialectNoteCollidableKey(isolate, object);
+        }
       } else {
         PropertyDetails original_details = dictionary->DetailsAt(entry);
         int enumeration_index = original_details.dictionary_index();
@@ -3819,6 +3822,12 @@ void JSObject::MigrateSlowToFast(Handle<JSObject> object,
   DCHECK(!object->IsJSGlobalObject());
   Isolate* isolate = object->GetIsolate();
   Factory* factory = isolate->factory();
+
+  // Objects that hold keys that can collide between source dialects stay in
+  // dictionary mode; see SourceDialectCheckLoad.
+  if constexpr (!V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
+    if (object->property_dictionary().may_have_dialect_collisions()) return;
+  }
 
   Handle<NameDictionary> dictionary;
   Handle<SwissNameDictionary> swiss_dictionary;

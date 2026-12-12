@@ -23,6 +23,7 @@
 #include "src/objects/objects-inl.h"
 #include "src/objects/property-details.h"
 #include "src/objects/smi.h"
+#include "src/parsing/identifiers-gen.h"
 
 namespace v8 {
 namespace internal {
@@ -1926,6 +1927,7 @@ void AccessorAssembler::HandleStoreICProtoHandler(
       TNode<PropertyDictionary> properties =
           CAST(LoadSlowProperties(CAST(p->receiver())));
       TNode<Name> name = CAST(p->name());
+      GotoIfMaybeSourceDialectCollidableKey(name, &slow);
       Add<PropertyDictionary>(properties, name, p->value(), &slow);
       UpdateMayHaveInterestingSymbol(properties, name);
       Return(p->value());
@@ -2706,12 +2708,45 @@ void AccessorAssembler::GenericElementLoad(
   Return(UndefinedConstant());
 }
 
+void AccessorAssembler::GotoIfMaybeSourceDialectCollidableKey(
+    TNode<Name> name, Label* if_maybe) {
+  Label done(this);
+  GotoIfNot(IsJsEngOnlyProtectorCellInvalid(), &done);
+  GotoIf(IsSymbol(name), &done);
+  // Custom keys are one character longer than the canonical name they hold.
+  GotoIf(Uint32GreaterThan(
+             LoadStringLengthAsWord32(CAST(name)),
+             Uint32Constant(static_cast<uint32_t>(kCoreIdentifierMaxLength) +
+                            1)),
+         &done);
+  Goto(if_maybe);
+  BIND(&done);
+}
+
+void AccessorAssembler::GotoIfSourceDialectCollidable(
+    TNode<HeapObject> object, TNode<Map> map, TNode<Int32T> instance_type,
+    Label* if_collidable) {
+  if constexpr (!V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
+    Label done(this);
+    GotoIfNot(IsDictionaryMap(map), &done);
+    GotoIfNot(IsJSObjectInstanceType(instance_type), &done);
+    GotoIf(InstanceTypeEqual(instance_type, JS_GLOBAL_OBJECT_TYPE), &done);
+    TNode<NameDictionary> properties =
+        CAST(LoadSlowProperties(CAST(object)));
+    Branch(IsSetSmi(GetNameDictionaryFlags(properties),
+                    NameDictionary::MayHaveDialectCollisionsBit::kMask),
+           if_collidable, &done);
+    BIND(&done);
+  }
+}
+
 void AccessorAssembler::GenericPropertyLoad(
     TNode<HeapObject> lookup_start_object, TNode<Map> lookup_start_object_map,
     TNode<Int32T> lookup_start_object_instance_type, const LoadICParameters* p,
-    Label* slow, UseStubCache use_stub_cache) {
+    Label* slow, UseStubCache use_stub_cache, Label* if_collidable) {
   DCHECK_EQ(lookup_start_object, p->lookup_start_object());
   ExitPoint direct_exit(this);
+  if (if_collidable == nullptr) if_collidable = slow;
 
   Comment("key is unique name");
   Label if_found_on_lookup_start_object(this), if_property_dictionary(this),
@@ -2792,6 +2827,9 @@ void AccessorAssembler::GenericPropertyLoad(
     // We checked for LAST_CUSTOM_ELEMENTS_RECEIVER before, which rules out
     // seeing global objects here (which would need special handling).
 
+    GotoIfSourceDialectCollidable(lookup_start_object, lookup_start_object_map,
+                                  lookup_start_object_instance_type,
+                                  if_collidable);
     TVARIABLE(IntPtrT, var_name_index);
     Label dictionary_found(this, &var_name_index);
     TNode<PropertyDictionary> properties =
@@ -2839,6 +2877,8 @@ void AccessorAssembler::GenericPropertyLoad(
       TNode<Uint16T> proto_instance_type = LoadMapInstanceType(proto_map);
       var_holder_map = proto_map;
       var_holder_instance_type = proto_instance_type;
+      GotoIfSourceDialectCollidable(proto, proto_map, proto_instance_type,
+                                    if_collidable);
       Label next_proto(this), return_value(this, &var_value), goto_slow(this);
       TryGetOwnProperty(p->context(), p->receiver(), CAST(proto), proto_map,
                         proto_instance_type, name, &return_value, &var_value,
@@ -3614,7 +3654,8 @@ void AccessorAssembler::KeyedLoadIC(const LoadICParameters* p,
 void AccessorAssembler::KeyedLoadICGeneric(const LoadICParameters* p) {
   TVARIABLE(Object, var_name, p->name());
 
-  Label if_runtime(this, Label::kDeferred);
+  Label if_runtime(this, Label::kDeferred),
+      if_collidable(this, Label::kDeferred);
   TNode<Object> lookup_start_object = p->lookup_start_object();
   GotoIf(TaggedIsSmi(lookup_start_object), &if_runtime);
   GotoIf(IsNullOrUndefined(lookup_start_object), &if_runtime);
@@ -3634,7 +3675,7 @@ void AccessorAssembler::KeyedLoadICGeneric(const LoadICParameters* p) {
       TNode<Map> lookup_start_object_map = LoadMap(CAST(lookup_start_object));
       GenericPropertyLoad(CAST(lookup_start_object), lookup_start_object_map,
                           LoadMapInstanceType(lookup_start_object_map), &pp,
-                          &if_runtime);
+                          &if_runtime, kUseStubCache, &if_collidable);
     }
 
     BIND(&if_other);
@@ -3669,7 +3710,7 @@ void AccessorAssembler::KeyedLoadICGeneric(const LoadICParameters* p) {
           GenericPropertyLoad(CAST(lookup_start_object),
                               lookup_start_object_map,
                               LoadMapInstanceType(lookup_start_object_map), &pp,
-                              &if_runtime, kDontUseStubCache);
+                              &if_runtime, kDontUseStubCache, &if_collidable);
         }
       } else {
         Goto(&if_runtime);
@@ -3692,13 +3733,23 @@ void AccessorAssembler::KeyedLoadICGeneric(const LoadICParameters* p) {
     TailCallRuntime(Runtime::kGetProperty, p->context(),
                     p->receiver_and_lookup_start_object(), var_name.value());
   }
+
+  BIND(&if_collidable);
+  {
+    // The load IC runtime checks loads that can collide between source
+    // dialects.
+    TailCallRuntime(Runtime::kKeyedLoadIC_Miss, p->context(),
+                    p->receiver_and_lookup_start_object(), p->name(),
+                    p->slot(), p->vector());
+  }
 }
 
 void AccessorAssembler::KeyedLoadICGeneric_StringKey(
     const LoadICParameters* p) {
   TNode<String> key = CAST(p->name());
 
-  Label if_runtime(this, Label::kDeferred);
+  Label if_runtime(this, Label::kDeferred),
+      if_collidable(this, Label::kDeferred);
   TNode<Object> lookup_start_object = p->lookup_start_object();
   GotoIf(TaggedIsSmi(lookup_start_object), &if_runtime);
   GotoIf(IsNullOrUndefined(lookup_start_object), &if_runtime);
@@ -3745,7 +3796,7 @@ void AccessorAssembler::KeyedLoadICGeneric_StringKey(
       TNode<Map> lookup_start_object_map = LoadMap(CAST(lookup_start_object));
       GenericPropertyLoad(CAST(lookup_start_object), lookup_start_object_map,
                           LoadMapInstanceType(lookup_start_object_map), &pp,
-                          &if_runtime);
+                          &if_runtime, kUseStubCache, &if_collidable);
     }
 
     BIND(&if_notunique);
@@ -3771,7 +3822,7 @@ void AccessorAssembler::KeyedLoadICGeneric_StringKey(
           GenericPropertyLoad(CAST(lookup_start_object),
                               lookup_start_object_map,
                               LoadMapInstanceType(lookup_start_object_map), &pp,
-                              &if_runtime, kDontUseStubCache);
+                              &if_runtime, kDontUseStubCache, &if_collidable);
         }
       } else {
         Goto(&if_runtime);
@@ -3785,6 +3836,15 @@ void AccessorAssembler::KeyedLoadICGeneric_StringKey(
     // TODO(jkummerow): Should we use the GetProperty TF stub instead?
     TailCallRuntime(Runtime::kGetProperty, p->context(),
                     p->receiver_and_lookup_start_object(), key);
+  }
+
+  BIND(&if_collidable);
+  {
+    // The load IC runtime checks loads that can collide between source
+    // dialects.
+    TailCallRuntime(Runtime::kKeyedLoadIC_Miss, p->context(),
+                    p->receiver_and_lookup_start_object(), key, p->slot(),
+                    p->vector());
   }
 }
 

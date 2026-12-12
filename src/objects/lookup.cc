@@ -21,6 +21,7 @@
 #include "src/objects/ordered-hash-table.h"
 #include "src/objects/property-details.h"
 #include "src/objects/struct-inl.h"
+#include "src/parsing/source-dialect-view.h"
 
 namespace v8 {
 namespace internal {
@@ -608,9 +609,18 @@ void LookupIterator::PrepareTransitionToDataProperty(
     return;
   }
 
-  Handle<Map> transition =
-      Map::TransitionToDataProperty(isolate_, map, name_, value, attributes,
-                                    PropertyConstness::kConst, store_origin);
+  Handle<Map> transition;
+  if (!IsElement() &&
+      SourceDialectIsCollidableKey(isolate_, receiver, name())) {
+    // Objects that hold keys that can collide between source dialects are
+    // kept in dictionary mode; see SourceDialectCheckLoad.
+    transition = Map::Normalize(isolate_, map, KEEP_INOBJECT_PROPERTIES,
+                                "SourceDialectCollidableKey");
+  } else {
+    transition =
+        Map::TransitionToDataProperty(isolate_, map, name_, value, attributes,
+                                      PropertyConstness::kConst, store_origin);
+  }
   state_ = TRANSITION;
   transition_ = transition;
 
@@ -702,6 +712,11 @@ void LookupIterator::ApplyTransitionToDataProperty(
       if (name()->IsInterestingSymbol()) {
         dictionary->set_may_have_interesting_symbols(true);
       }
+      if (receiver->IsJSObject(isolate_) &&
+          SourceDialectIsCollidableKey(isolate_, receiver, name())) {
+        SourceDialectNoteCollidableKey(isolate_,
+                                       Handle<JSObject>::cast(receiver));
+      }
       // Reload details containing proper enumeration index value.
       property_details_ = dictionary->DetailsAt(number_);
     }
@@ -755,7 +770,10 @@ void LookupIterator::TransitionToAccessorProperty(
     attributes = static_cast<PropertyAttributes>(attributes | DONT_ENUM);
   }
 
-  if (!IsElement(*receiver) && !receiver->map(isolate_).is_dictionary_map()) {
+  // Keys that can collide between source dialects are added in dictionary
+  // mode, by TransitionToAccessorPair.
+  if (!IsElement(*receiver) && !receiver->map(isolate_).is_dictionary_map() &&
+      !SourceDialectIsCollidableKey(isolate_, receiver, name())) {
     Handle<Map> old_map(receiver->map(isolate_), isolate_);
 
     if (!holder_.is_identical_to(receiver)) {

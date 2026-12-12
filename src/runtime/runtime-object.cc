@@ -10,6 +10,7 @@
 #include "src/execution/frames.h"
 #include "src/execution/isolate-inl.h"
 #include "src/execution/messages.h"
+#include "src/execution/protectors-inl.h"
 #include "src/handles/maybe-handles.h"
 #include "src/heap/heap-inl.h"  // For ToBoolean. TODO(jkummerow): Drop.
 #include "src/objects/js-array-inl.h"
@@ -318,7 +319,8 @@ RUNTIME_FUNCTION(Runtime_SourceDialectKeyName) {
   Handle<Object> key = args.at(1);
   SourceDialect source_dialect =
       static_cast<SourceDialect>(args.smi_value_at(2));
-  return *SourceDialectKeyName(isolate, receiver, key, source_dialect);
+  RETURN_RESULT_OR_FAILURE(
+      isolate, SourceDialectKeyName(isolate, receiver, key, source_dialect));
 }
 
 // Returns the source dialect of the JavaScript code that called the running
@@ -354,18 +356,26 @@ namespace {
 
 // Replaces the key of each of |entries|, new [key, value] arrays of own
 // properties of |receiver|, by the string that shows it to the calling code.
-void SourceDialectShowEntryKeys(Isolate* isolate, Handle<JSReceiver> receiver,
+// Returns false if a key collides there, with the exception pending.
+bool SourceDialectShowEntryKeys(Isolate* isolate, Handle<JSReceiver> receiver,
                                 Handle<FixedArray> entries) {
   SourceDialect source_dialect = SourceDialectOfCaller(isolate);
-  if (source_dialect == SourceDialect::kJsEng) return;
+  if (source_dialect == SourceDialect::kJsEng &&
+      Protectors::IsJsEngOnlyIntact(isolate)) {
+    return true;
+  }
   for (int i = 0; i < entries->length(); i++) {
     JSArray entry = JSArray::cast(entries->get(i));
     Handle<FixedArray> pair(FixedArray::cast(entry.elements()), isolate);
     Handle<Object> key(pair->get(0), isolate);
-    Handle<Object> name =
-        SourceDialectKeyName(isolate, receiver, key, source_dialect);
+    Handle<Object> name;
+    if (!SourceDialectKeyName(isolate, receiver, key, source_dialect)
+             .ToHandle(&name)) {
+      return false;
+    }
     pair->set(0, *name);
   }
+  return true;
 }
 
 }  // namespace
@@ -387,8 +397,9 @@ RUNTIME_FUNCTION(Runtime_ObjectKeys) {
       KeyAccumulator::GetKeys(isolate, receiver, KeyCollectionMode::kOwnOnly,
                               ENUMERABLE_STRINGS,
                               GetKeysConversion::kConvertToString));
-  return *SourceDialectKeyNames(isolate, receiver, keys,
-                                SourceDialectOfCaller(isolate));
+  RETURN_RESULT_OR_FAILURE(
+      isolate, SourceDialectKeyNames(isolate, receiver, keys,
+                                     SourceDialectOfCaller(isolate)));
 }
 
 // ES #sec-object.getOwnPropertyNames
@@ -410,8 +421,9 @@ RUNTIME_FUNCTION(Runtime_ObjectGetOwnPropertyNames) {
       KeyAccumulator::GetKeys(isolate, receiver, KeyCollectionMode::kOwnOnly,
                               SKIP_SYMBOLS,
                               GetKeysConversion::kConvertToString));
-  return *SourceDialectKeyNames(isolate, receiver, keys,
-                                SourceDialectOfCaller(isolate));
+  RETURN_RESULT_OR_FAILURE(
+      isolate, SourceDialectKeyNames(isolate, receiver, keys,
+                                     SourceDialectOfCaller(isolate)));
 }
 
 RUNTIME_FUNCTION(Runtime_ObjectGetOwnPropertyNamesTryFast) {
@@ -441,8 +453,9 @@ RUNTIME_FUNCTION(Runtime_ObjectGetOwnPropertyNamesTryFast) {
                                 GetKeysConversion::kConvertToString));
   }
 
-  return *SourceDialectKeyNames(isolate, receiver, keys,
-                                SourceDialectOfCaller(isolate));
+  RETURN_RESULT_OR_FAILURE(
+      isolate, SourceDialectKeyNames(isolate, receiver, keys,
+                                     SourceDialectOfCaller(isolate)));
 }
 
 // ES6 19.1.3.2
@@ -579,6 +592,9 @@ RUNTIME_FUNCTION(Runtime_AddDictionaryProperty) {
     dictionary =
         NameDictionary::Add(isolate, dictionary, name, value, property_details);
     receiver->SetProperties(*dictionary);
+    if (SourceDialectIsCollidableKey(isolate, receiver, name)) {
+      SourceDialectNoteCollidableKey(isolate, receiver);
+    }
   }
 
   return *value;
@@ -792,7 +808,9 @@ RUNTIME_FUNCTION(Runtime_ObjectEntries) {
       isolate, entries,
       JSReceiver::GetOwnEntries(isolate, receiver,
                                 PropertyFilter::ENUMERABLE_STRINGS, true));
-  SourceDialectShowEntryKeys(isolate, receiver, entries);
+  if (!SourceDialectShowEntryKeys(isolate, receiver, entries)) {
+    return ReadOnlyRoots(isolate).exception();
+  }
   return *isolate->factory()->NewJSArrayWithElements(entries);
 }
 
@@ -807,7 +825,9 @@ RUNTIME_FUNCTION(Runtime_ObjectEntriesSkipFastPath) {
       isolate, entries,
       JSReceiver::GetOwnEntries(isolate, receiver,
                                 PropertyFilter::ENUMERABLE_STRINGS, false));
-  SourceDialectShowEntryKeys(isolate, receiver, entries);
+  if (!SourceDialectShowEntryKeys(isolate, receiver, entries)) {
+    return ReadOnlyRoots(isolate).exception();
+  }
   return *isolate->factory()->NewJSArrayWithElements(entries);
 }
 

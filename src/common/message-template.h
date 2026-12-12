@@ -321,6 +321,9 @@ namespace internal {
     "small")                                                                   \
   T(SharedArrayBufferSpeciesThis,                                              \
     "SharedArrayBuffer subclass returned this from species constructor")       \
+  T(SourceDialectNameCollision,                                                \
+    "Property name '%' is ambiguous: the object also has a property that "    \
+    "another source dialect defined under that name")                          \
   T(StaticPrototype,                                                           \
     "Classes may not have a static property named 'prototype'")                \
   T(StrictDeleteProperty, "Cannot delete property '%' of %")                   \

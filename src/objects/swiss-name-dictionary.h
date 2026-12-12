@@ -120,6 +120,8 @@ class V8_EXPORT_PRIVATE SwissNameDictionary : public HeapObject {
   // TODO(pthier): Add flags (similar to NamedDictionary) also for swiss dicts.
   inline bool may_have_interesting_symbols() { UNREACHABLE(); }
   inline void set_may_have_interesting_symbols(bool value) { UNREACHABLE(); }
+  inline bool may_have_dialect_collisions() { UNREACHABLE(); }
+  inline void set_may_have_dialect_collisions(bool value) { UNREACHABLE(); }
 
   static Handle<SwissNameDictionary> ShallowCopy(
       Isolate* isolate, Handle<SwissNameDictionary> table);

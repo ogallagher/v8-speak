@@ -4,9 +4,11 @@
 #include <cstring>
 #include <vector>
 
+#include "include/v8-maybe.h"
 #include "src/base/strings.h"
 #include "src/base/vector.h"
 #include "src/handles/handles.h"
+#include "src/handles/maybe-handles.h"
 #include "src/parsing/identifiers-gen.h"
 #include "src/parsing/source-dialect.h"
 
@@ -43,7 +45,9 @@ namespace internal {
 class FixedArray;
 class Isolate;
 class JSFunction;
+class JSObject;
 class JSReceiver;
+class Name;
 class Script;
 class String;
 
@@ -324,7 +328,9 @@ V8_EXPORT_PRIVATE Handle<Object> SourceDialectResolveSuperKey(
 // shows as its name, and a canonical name that the dialect spells
 // differently as the spelling where the spelling stands for it on
 // |receiver|. Other keys, and keys that are not strings, show as they are.
-V8_EXPORT_PRIVATE Handle<Object> SourceDialectKeyName(
+// Throws a TypeError if the key collides on |receiver| in |source_dialect|
+// (see SourceDialectCheckLoad).
+V8_EXPORT_PRIVATE MaybeHandle<Object> SourceDialectKeyName(
     Isolate* isolate, Handle<Object> receiver, Handle<Object> key,
     SourceDialect source_dialect);
 
@@ -355,9 +361,9 @@ V8_EXPORT_PRIVATE Handle<Object> SourceDialectCallerKey(
     Isolate* isolate, Handle<Object> receiver, Handle<Object> key);
 
 // Returns |keys|, own property keys of |receiver|, as |source_dialect| code
-// sees them: each key replaced by SourceDialectKeyName. Returns |keys| itself
-// for js-eng, and a new array otherwise.
-V8_EXPORT_PRIVATE Handle<FixedArray> SourceDialectKeyNames(
+// sees them: each key replaced by SourceDialectKeyName, which throws if a key
+// collides. Returns |keys| itself if no key changes.
+V8_EXPORT_PRIVATE MaybeHandle<FixedArray> SourceDialectKeyNames(
     Isolate* isolate, Handle<Object> receiver, Handle<FixedArray> keys,
     SourceDialect source_dialect);
 
@@ -401,6 +407,51 @@ V8_EXPORT_PRIVATE Handle<String> SourceDialectOptionKey(
 // keys. Other keys are returned as they are.
 V8_EXPORT_PRIVATE Handle<String> SourceDialectPlainKey(Isolate* isolate,
                                                        Handle<String> key);
+
+// Collision detection.
+//
+// A key that one dialect defined collides in dialect D where D would show it
+// as the spelling of a core name that is core on that object: a custom key
+// read in a dialect that spells the name canonically (js-spa custom "name"
+// on a function, read in js-eng), or a plain key that is D's spelling of a
+// core name (js-eng "nombre" on a function, or a language protocol spelling
+// such as js-eng {valor: 1}, read in js-spa). Defining such a key is never an
+// error. Loading the core name from D code on an object that holds the key,
+// and listing the key in D, throw a TypeError, unless
+// --ignore-dialect-name-collisions is set.
+//
+// Objects that hold such keys are kept in dictionary mode, with
+// NameDictionary::may_have_dialect_collisions set. Load ICs do not cache
+// loads that could collide, and generic loads of flagged objects go to the
+// load IC runtime, so the check runs on every such load.
+
+// Returns whether adding property |name| to |object| adds a key that can
+// collide in some dialect: a custom key, or a dialect's spelling of a core
+// name that is core on |object|. Returns false while the JsEngOnly protector
+// is intact, for global objects, and with --ignore-dialect-name-collisions.
+V8_EXPORT_PRIVATE bool SourceDialectIsCollidableKey(Isolate* isolate,
+                                                    Handle<JSReceiver> object,
+                                                    Handle<Name> name);
+
+// Records that |object|, which has dictionary properties, now holds a key
+// that can collide: flags its dictionary, and gives it a map of its own, so
+// that handlers cached for its former map miss.
+V8_EXPORT_PRIVATE void SourceDialectNoteCollidableKey(Isolate* isolate,
+                                                      Handle<JSObject> object);
+
+// Checks the own keys of |object|, which were defined without
+// SourceDialectIsCollidableKey (such as the members of a class), and turns
+// it into a flagged dictionary-mode object if one can collide.
+V8_EXPORT_PRIVATE void SourceDialectNoteKeys(Isolate* isolate,
+                                             Handle<JSObject> object);
+
+// Checks a load of |name| that the calling JavaScript code makes from
+// |lookup_start|. Throws a TypeError if a key on the prototype chain, up to
+// the first object that has |name| as its own property, collides with
+// |name| in the caller's source dialect. Otherwise returns whether the load
+// IC can cache the load: false if such a key collides in another dialect.
+V8_EXPORT_PRIVATE Maybe<bool> SourceDialectCheckLoad(
+    Isolate* isolate, Handle<Object> lookup_start, Handle<Name> name);
 
 }  // namespace internal
 }  // namespace v8

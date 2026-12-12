@@ -2823,7 +2823,9 @@ bool BytecodeGraphBuilder::TryBuildSourceDialectKeyConstant(
     }
   }
   receiver = NewNode(simplified()->CheckHeapObject(), receiver);
-  NewNode(simplified()->CheckMaps(flags, map_set, feedback), receiver);
+  // No feedback source: deoptimizing at a check with one updates the
+  // feedback as a call's, and |feedback| is a property access's.
+  NewNode(simplified()->CheckMaps(flags, map_set, FeedbackSource()), receiver);
   environment()->BindAccumulator(jsgraph()->Constant(*result, broker()));
   return true;
 }

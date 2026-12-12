@@ -1017,6 +1017,8 @@ void KeyedStoreGenericAssembler::EmitGenericPropertyStore(
       }
       Label add_dictionary_property_slow(this);
       InvalidateValidityCellIfPrototype(receiver_map, bitfield3);
+      GotoIfMaybeSourceDialectCollidableKey(name,
+                                            &add_dictionary_property_slow);
       UpdateMayHaveInterestingSymbol(properties, name);
       Add<PropertyDictionary>(properties, name, p->value(),
                               &add_dictionary_property_slow);

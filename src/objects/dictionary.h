@@ -224,6 +224,12 @@ class V8_EXPORT_PRIVATE NameDictionary
   // Note: Flags are stored as smi, so only 31 bits are usable.
   using MayHaveInterestingSymbolsBit = base::BitField<bool, 0, 1, uint32_t>;
   DECL_BOOLEAN_ACCESSORS(may_have_interesting_symbols)
+  // Set when the object has a key that can collide between source dialects
+  // (see SourceDialectIsCollidableKey). Load ICs then do not cache accesses to
+  // the object, and generic loads go to the runtime, which checks them.
+  using MayHaveDialectCollisionsBit =
+      MayHaveInterestingSymbolsBit::Next<bool, 1>;
+  DECL_BOOLEAN_ACCESSORS(may_have_dialect_collisions)
 
   static constexpr int kFlagsDefault = 0;
 

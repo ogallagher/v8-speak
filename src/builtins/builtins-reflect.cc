@@ -67,8 +67,10 @@ BUILTIN(ReflectOwnKeys) {
       KeyAccumulator::GetKeys(isolate, Handle<JSReceiver>::cast(target),
                               KeyCollectionMode::kOwnOnly, ALL_PROPERTIES,
                               GetKeysConversion::kConvertToString));
-  keys = SourceDialectKeyNames(isolate, target, keys,
-                               SourceDialectOfCaller(isolate));
+  ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+      isolate, keys,
+      SourceDialectKeyNames(isolate, target, keys,
+                            SourceDialectOfCaller(isolate)));
   return *isolate->factory()->NewJSArrayWithElements(keys);
 }
 

@@ -275,6 +275,11 @@ class V8_EXPORT_PRIVATE AccessorAssembler : public CodeStubAssembler {
                                              Label* miss,
                                              StoreTransitionMapFlags flags);
 
+  // Goes to |if_maybe| if adding property |name| to a dictionary-mode object
+  // may add a key that can collide between source dialects, which the
+  // runtime must flag; see SourceDialectIsCollidableKey.
+  void GotoIfMaybeSourceDialectCollidableKey(TNode<Name> name, Label* if_maybe);
+
   // Updates flags on |dict| if |name| is an interesting symbol.
   void UpdateMayHaveInterestingSymbol(TNode<PropertyDictionary> dict,
                                       TNode<Name> name);
@@ -503,11 +508,21 @@ class V8_EXPORT_PRIVATE AccessorAssembler : public CodeStubAssembler {
                           TNode<IntPtrT> index, Label* slow);
 
   enum UseStubCache { kUseStubCache, kDontUseStubCache };
+  // Loads from objects that may hold keys that collide between source
+  // dialects go to |if_collidable| (|slow| if null), which must reach the
+  // load IC runtime; see SourceDialectCheckLoad.
   void GenericPropertyLoad(TNode<HeapObject> lookup_start_object,
                            TNode<Map> lookup_start_object_map,
                            TNode<Int32T> lookup_start_object_instance_type,
                            const LoadICParameters* p, Label* slow,
-                           UseStubCache use_stub_cache = kUseStubCache);
+                           UseStubCache use_stub_cache = kUseStubCache,
+                           Label* if_collidable = nullptr);
+
+  // Goes to |if_collidable| if |object| has dictionary properties flagged by
+  // SourceDialectNoteCollidableKey.
+  void GotoIfSourceDialectCollidable(TNode<HeapObject> object, TNode<Map> map,
+                                     TNode<Int32T> instance_type,
+                                     Label* if_collidable);
 
   // Low-level helpers.
 

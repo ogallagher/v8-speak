@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "src/base/bits.h"
+#include "src/common/message-template.h"
 #include "src/execution/frames-inl.h"
 #include "src/execution/isolate.h"
 #include "src/execution/protectors-inl.h"
@@ -11,12 +12,14 @@
 #include "src/heap/heap-inl.h"
 #include "src/objects/cell-inl.h"
 #include "src/objects/contexts-inl.h"
+#include "src/objects/dictionary-inl.h"
 #include "src/objects/fixed-array-inl.h"
 #include "src/objects/hash-table-inl.h"
 #include "src/objects/js-array-inl.h"
 #include "src/objects/js-function-inl.h"
 #include "src/objects/js-objects-inl.h"
 #include "src/objects/js-proxy-inl.h"
+#include "src/objects/keys.h"
 #include "src/objects/lookup-inl.h"
 #include "src/objects/prototype-inl.h"
 #include "src/objects/script-inl.h"
@@ -397,19 +400,14 @@ Handle<String> ResolveOnChain(Isolate* isolate, Handle<JSReceiver> start,
   return written;
 }
 
-// Resolves |written| on |receiver|; see SourceDialectResolveKey. Sets
-// |*by_map| to whether the result is the same for every receiver with
-// |receiver|'s map and prototype chain.
-Handle<String> ResolveWrittenKey(Isolate* isolate, Handle<Object> receiver,
-                                 Handle<String> written,
-                                 SourceDialect source_dialect, bool* by_map) {
-  *by_map = true;
-  WrittenKey key;
-  if (!LookupWrittenKey(isolate, written, source_dialect, &key)) {
-    return written;
-  }
-  if (key.categories & kCoreIdentifierProtocol) return key.core_key;
-
+// Resolves |key|, a vocabulary word written as |written| that is not a
+// language protocol name, on |receiver|: returns its core key if the engine
+// defined a property of its canonical name on |receiver| or its prototype
+// chain, and |written| otherwise. Sets |*by_map| to false if the result
+// depends on more than |receiver|'s map and prototype chain.
+Handle<String> ResolveOnReceiver(Isolate* isolate, Handle<Object> receiver,
+                                 Handle<String> written, const WrittenKey& key,
+                                 bool* by_map) {
   if (receiver->IsNullOrUndefined(isolate)) {
     *by_map = false;
     return written;
@@ -433,6 +431,117 @@ Handle<String> ResolveWrittenKey(Isolate* isolate, Handle<Object> receiver,
     start = handle(JSReceiver::cast(root_map.prototype()), isolate);
   }
   return ResolveOnChain(isolate, start, receiver, written, key, by_map);
+}
+
+// Resolves |written| on |receiver|; see SourceDialectResolveKey. Sets
+// |*by_map| to whether the result is the same for every receiver with
+// |receiver|'s map and prototype chain.
+Handle<String> ResolveWrittenKey(Isolate* isolate, Handle<Object> receiver,
+                                 Handle<String> written,
+                                 SourceDialect source_dialect, bool* by_map) {
+  *by_map = true;
+  WrittenKey key;
+  if (!LookupWrittenKey(isolate, written, source_dialect, &key)) {
+    return written;
+  }
+  if (key.categories & kCoreIdentifierProtocol) return key.core_key;
+  return ResolveOnReceiver(isolate, receiver, written, key, by_map);
+}
+
+// Returns whether core identifier |index| is a core name on |receiver|: a
+// language protocol name, or a property that the engine defined on
+// |receiver| or its prototype chain.
+bool IsCoreOn(Isolate* isolate, Handle<Object> receiver,
+              CoreIdentifierIndex index) {
+  WrittenKey key;
+  key.canonical =
+      InternalizeSpelling(isolate, CoreIdentifierCanonicalName(index));
+  key.core_key = key.canonical;
+  key.categories = CoreIdentifierCategories(index);
+  if (key.categories & kCoreIdentifierProtocol) return true;
+  Handle<String> none = isolate->factory()->empty_string();
+  bool by_map;
+  return !ResolveOnReceiver(isolate, receiver, none, key, &by_map)
+              .is_identical_to(none);
+}
+
+// Returns the key that collides with core identifier |index| in
+// |source_dialect|: the key that the dialect shows as its spelling of it,
+// besides the core name itself. That is the custom key where the dialect
+// spells it canonically, and the spelling as a plain key otherwise.
+Handle<String> CollisionKey(Isolate* isolate, SourceDialect source_dialect,
+                            CoreIdentifierIndex index) {
+  if (SourceDialectSpellsAsCanonical(source_dialect, index)) {
+    return NewCustomKey(isolate, index);
+  }
+  return InternalizeSpelling(
+      isolate, SourceDialectCoreIdentifierSpelling(source_dialect, index));
+}
+
+// Returns whether |holder| is an object whose dictionary is flagged as
+// holding keys that can collide.
+bool HasFlaggedDictionary(JSReceiver holder) {
+  if constexpr (V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
+    return false;
+  } else {
+    if (!holder.IsJSObject() || holder.IsJSGlobalObject()) return false;
+    JSObject object = JSObject::cast(holder);
+    return !object.HasFastProperties() &&
+           object.property_dictionary().may_have_dialect_collisions();
+  }
+}
+
+// Returns the string that shows |key| to |source_dialect| code; see
+// SourceDialectKeyName. Sets |*collision| to the core identifier the key
+// collides with on |receiver|, or kNoCoreIdentifier.
+Handle<Object> ShowKey(Isolate* isolate, Handle<Object> receiver,
+                       Handle<Object> key, SourceDialect source_dialect,
+                       CoreIdentifierIndex* collision) {
+  *collision = kNoCoreIdentifier;
+  if (!key->IsString()) return key;
+  // js-eng shows every key as it is; only custom keys can collide there.
+  if (source_dialect == SourceDialect::kJsEng &&
+      (Protectors::IsJsEngOnlyIntact(isolate) ||
+       !IsCustomKey(String::cast(*key)))) {
+    return key;
+  }
+  Handle<String> string =
+      isolate->factory()->InternalizeString(Handle<String>::cast(key));
+  Object value;
+  if (!Lookup(isolate, source_dialect, TableKind::kToString, string, &value)) {
+    return string;
+  }
+  if (value.IsSmi()) {
+    // A key that the dialect would read as its spelling of a core
+    // identifier: it collides where that core identifier is a core name, and
+    // otherwise shows as it is.
+    CoreIdentifierIndex index =
+        static_cast<CoreIdentifierIndex>(Smi::ToInt(value));
+    if (!v8_flags.ignore_dialect_name_collisions &&
+        IsCoreOn(isolate, receiver, index)) {
+      *collision = index;
+    }
+    return string;
+  }
+  Handle<String> name(String::cast(value), isolate);
+  // A custom key shows as its name.
+  if (IsCustomKey(*string)) return name;
+  // A canonical name that the dialect spells differently shows as its
+  // spelling where the spelling stands for it on |receiver|.
+  bool by_map;
+  Handle<String> resolved =
+      ResolveWrittenKey(isolate, receiver, name, source_dialect, &by_map);
+  return resolved.is_identical_to(string) ? name : string;
+}
+
+// Throws the TypeError for a collision with core identifier |index| in
+// |source_dialect|.
+void ThrowCollision(Isolate* isolate, SourceDialect source_dialect,
+                    CoreIdentifierIndex index) {
+  Handle<String> name = InternalizeSpelling(
+      isolate, SourceDialectCoreIdentifierSpelling(source_dialect, index));
+  isolate->Throw(*isolate->factory()->NewTypeError(
+      MessageTemplate::kSourceDialectNameCollision, name));
 }
 
 // Gets |constructor|.prototype as class definitions do, if that runs no user
@@ -618,27 +727,18 @@ Handle<Object> SourceDialectResolveSuperKey(Isolate* isolate,
   return SourceDialectResolveKey(isolate, lookup_start, key, source_dialect);
 }
 
-Handle<Object> SourceDialectKeyName(Isolate* isolate, Handle<Object> receiver,
-                                    Handle<Object> key,
-                                    SourceDialect source_dialect) {
-  if (source_dialect == SourceDialect::kJsEng || !key->IsString()) return key;
-  Handle<String> string =
-      isolate->factory()->InternalizeString(Handle<String>::cast(key));
-  Object value;
-  // Collisions are not detected yet; such keys show as they are.
-  if (!Lookup(isolate, source_dialect, TableKind::kToString, string, &value) ||
-      value.IsSmi()) {
-    return string;
+MaybeHandle<Object> SourceDialectKeyName(Isolate* isolate,
+                                         Handle<Object> receiver,
+                                         Handle<Object> key,
+                                         SourceDialect source_dialect) {
+  CoreIdentifierIndex collision;
+  Handle<Object> name =
+      ShowKey(isolate, receiver, key, source_dialect, &collision);
+  if (collision != kNoCoreIdentifier) {
+    ThrowCollision(isolate, source_dialect, collision);
+    return MaybeHandle<Object>();
   }
-  Handle<String> name(String::cast(value), isolate);
-  // A custom key shows as its name.
-  if (IsCustomKey(*string)) return name;
-  // A canonical name that the dialect spells differently shows as its
-  // spelling where the spelling stands for it on |receiver|.
-  bool by_map;
-  Handle<String> resolved =
-      ResolveWrittenKey(isolate, receiver, name, source_dialect, &by_map);
-  return resolved.is_identical_to(string) ? name : string;
+  return name;
 }
 
 Handle<String> SourceDialectToKey(Isolate* isolate,
@@ -709,17 +809,27 @@ Handle<Object> SourceDialectCallerKey(Isolate* isolate,
                                  SourceDialectOfCaller(isolate));
 }
 
-Handle<FixedArray> SourceDialectKeyNames(Isolate* isolate,
-                                         Handle<Object> receiver,
-                                         Handle<FixedArray> keys,
-                                         SourceDialect source_dialect) {
-  if (source_dialect == SourceDialect::kJsEng) return keys;
-  Handle<FixedArray> names = isolate->factory()->CopyFixedArray(keys);
-  for (int i = 0; i < names->length(); i++) {
-    Handle<Object> key(names->get(i), isolate);
-    Handle<Object> name =
-        SourceDialectKeyName(isolate, receiver, key, source_dialect);
-    if (*name != *key) names->set(i, *name);
+MaybeHandle<FixedArray> SourceDialectKeyNames(Isolate* isolate,
+                                              Handle<Object> receiver,
+                                              Handle<FixedArray> keys,
+                                              SourceDialect source_dialect) {
+  if (source_dialect == SourceDialect::kJsEng &&
+      Protectors::IsJsEngOnlyIntact(isolate)) {
+    return keys;
+  }
+  Handle<FixedArray> names = keys;
+  for (int i = 0; i < keys->length(); i++) {
+    Handle<Object> key(keys->get(i), isolate);
+    Handle<Object> name;
+    ASSIGN_RETURN_ON_EXCEPTION(
+        isolate, name,
+        SourceDialectKeyName(isolate, receiver, key, source_dialect),
+        FixedArray);
+    if (*name == *key) continue;
+    if (names.is_identical_to(keys)) {
+      names = isolate->factory()->CopyFixedArray(keys);
+    }
+    names->set(i, *name);
   }
   return names;
 }
@@ -767,8 +877,11 @@ Handle<Object> SourceDialectCallbackKey(Isolate* isolate,
                                         Handle<Object> holder,
                                         Handle<Object> key) {
   if (!key->IsString()) return key;
-  return SourceDialectKeyName(isolate, holder, key,
-                              SourceDialectOfFunction(isolate, callback));
+  // Callbacks receive keys without collision checks: they do not read them
+  // as core names.
+  CoreIdentifierIndex collision;
+  return ShowKey(isolate, holder, key,
+                 SourceDialectOfFunction(isolate, callback), &collision);
 }
 
 Handle<FixedArray> SourceDialectCallbackKeys(Isolate* isolate,
@@ -813,6 +926,158 @@ Handle<String> SourceDialectPlainKey(Isolate* isolate, Handle<String> key) {
   }
   return isolate->factory()->InternalizeString(
       base::Vector<const uint8_t>(chars.data(), chars.size()));
+}
+
+bool SourceDialectIsCollidableKey(Isolate* isolate, Handle<JSReceiver> object,
+                                  Handle<Name> name) {
+  if (v8_flags.ignore_dialect_name_collisions ||
+      Protectors::IsJsEngOnlyIntact(isolate) || !name->IsString() ||
+      !object->IsJSObject() || object->IsJSGlobalObject()) {
+    return false;
+  }
+  Handle<String> key = Handle<String>::cast(name);
+  if (IsCustomKey(*key)) return true;
+  if (key->length() > static_cast<int>(kCoreIdentifierMaxLength) ||
+      !key->IsInternalizedString()) {
+    return false;
+  }
+  for (SourceDialect source_dialect : kSourceDialects) {
+    if (source_dialect == SourceDialect::kJsEng) continue;
+    Object value;
+    // The to-string table maps the dialect's spellings that are not
+    // canonical names to their core identifiers.
+    if (Lookup(isolate, source_dialect, TableKind::kToString, key, &value) &&
+        value.IsSmi() &&
+        IsCoreOn(isolate, object,
+                 static_cast<CoreIdentifierIndex>(Smi::ToInt(value)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void SourceDialectNoteCollidableKey(Isolate* isolate,
+                                    Handle<JSObject> object) {
+  if constexpr (V8_ENABLE_SWISS_NAME_DICTIONARY_BOOL) {
+    return;
+  } else {
+    DCHECK(!object->HasFastProperties());
+    object->property_dictionary().set_may_have_dialect_collisions(true);
+    // Handlers cached for the object's map load from its dictionary without
+    // checking the flag.
+    Handle<Map> old_map(object->map(), isolate);
+    if (old_map->is_prototype_map()) {
+      JSObject::InvalidatePrototypeChains(*old_map);
+    }
+    Handle<Map> new_map =
+        Map::Copy(isolate, old_map, "SourceDialectCollidableKey");
+    JSObject::MigrateToMap(isolate, object, new_map);
+  }
+}
+
+void SourceDialectNoteKeys(Isolate* isolate, Handle<JSObject> object) {
+  if (v8_flags.ignore_dialect_name_collisions ||
+      Protectors::IsJsEngOnlyIntact(isolate) || object->IsJSGlobalObject()) {
+    return;
+  }
+  Handle<FixedArray> keys;
+  if (!KeyAccumulator::GetKeys(isolate, object, KeyCollectionMode::kOwnOnly,
+                               SKIP_SYMBOLS, GetKeysConversion::kKeepNumbers)
+           .ToHandle(&keys)) {
+    isolate->clear_pending_exception();
+    return;
+  }
+  bool collidable = false;
+  for (int i = 0; i < keys->length() && !collidable; i++) {
+    Object key = keys->get(i);
+    if (!key.IsString()) continue;
+    collidable = SourceDialectIsCollidableKey(
+        isolate, object, handle(String::cast(key), isolate));
+  }
+  if (!collidable) return;
+  if (object->HasFastProperties()) {
+    JSObject::NormalizeProperties(isolate, object, KEEP_INOBJECT_PROPERTIES, 0,
+                                  "SourceDialectCollidableKey");
+  }
+  SourceDialectNoteCollidableKey(isolate, object);
+}
+
+Maybe<bool> SourceDialectCheckLoad(Isolate* isolate,
+                                   Handle<Object> lookup_start,
+                                   Handle<Name> name) {
+  if (v8_flags.ignore_dialect_name_collisions ||
+      Protectors::IsJsEngOnlyIntact(isolate) || !name->IsString() ||
+      lookup_start->IsNullOrUndefined(isolate)) {
+    return Just(true);
+  }
+  CoreIdentifierIndex index =
+      CanonicalNameIndex(isolate, Handle<String>::cast(name));
+  if (index == kNoCoreIdentifier) return Just(true);
+
+  Handle<JSReceiver> start;
+  if (lookup_start->IsJSReceiver()) {
+    start = Handle<JSReceiver>::cast(lookup_start);
+  } else {
+    Map root_map =
+        lookup_start->IsSmi()
+            ? isolate->native_context()->number_function().initial_map()
+            : HeapObject::cast(*lookup_start)
+                  .map()
+                  .GetPrototypeChainRootMap(isolate);
+    start = handle(JSReceiver::cast(root_map.prototype()), isolate);
+  }
+
+  // The flagged objects on the prototype chain, up to the first object that
+  // has |name| as its own property: the property that the load reads.
+  std::vector<Handle<JSObject>> flagged;
+  {
+    DisallowGarbageCollection no_gc;
+    bool any_flagged = false;
+    for (PrototypeIterator iter(isolate, *start, kStartAtReceiver);
+         !iter.IsAtEnd(); iter.Advance()) {
+      JSReceiver holder = iter.GetCurrent<JSReceiver>();
+      if (holder.IsJSProxy()) break;
+      if (HasFlaggedDictionary(holder)) {
+        any_flagged = true;
+        break;
+      }
+    }
+    if (!any_flagged) return Just(true);
+  }
+  for (PrototypeIterator iter(isolate, start, kStartAtReceiver);
+       !iter.IsAtEnd(); iter.Advance()) {
+    Handle<JSReceiver> holder = PrototypeIterator::GetCurrent<JSReceiver>(iter);
+    if (holder->IsJSProxy()) break;
+    if (HasFlaggedDictionary(*holder)) {
+      flagged.push_back(Handle<JSObject>::cast(holder));
+    }
+    if (holder->IsJSGlobalProxy()) continue;
+    LookupIterator it(isolate, holder, name, holder,
+                      LookupIterator::OWN_SKIP_INTERCEPTOR);
+    if (it.state() == LookupIterator::DATA ||
+        it.state() == LookupIterator::ACCESSOR) {
+      break;
+    }
+  }
+  if (flagged.empty()) return Just(true);
+
+  SourceDialect reader = SourceDialectOfCaller(isolate);
+  Handle<String> reader_key = CollisionKey(isolate, reader, index);
+  bool found = false;
+  bool collides = false;
+  for (SourceDialect source_dialect : kSourceDialects) {
+    Handle<String> key = CollisionKey(isolate, source_dialect, index);
+    for (Handle<JSObject> object : flagged) {
+      if (object->property_dictionary().FindEntry(isolate, key).is_found()) {
+        found = true;
+        if (*key == *reader_key) collides = true;
+      }
+    }
+  }
+  if (!found || !IsCoreOn(isolate, lookup_start, index)) return Just(true);
+  if (!collides) return Just(false);
+  ThrowCollision(isolate, reader, index);
+  return Nothing<bool>();
 }
 
 }  // namespace internal

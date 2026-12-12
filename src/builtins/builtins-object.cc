@@ -6,6 +6,7 @@
 #include "src/builtins/builtins.h"
 #include "src/common/message-template.h"
 #include "src/execution/isolate.h"
+#include "src/execution/protectors-inl.h"
 #include "src/heap/heap-inl.h"  // For ToBoolean. TODO(jkummerow): Drop.
 #include "src/objects/keys.h"
 #include "src/objects/lookup.h"
@@ -375,11 +376,14 @@ BUILTIN(ObjectGetOwnPropertyDescriptors) {
     // The calling code reads the descriptor under the name it sees the key
     // by on |receiver|.
     Handle<Name> descriptors_key = key;
-    if (source_dialect != SourceDialect::kJsEng) {
-      descriptors_key = Handle<Name>::cast(SourceDialectResolveKey(
-          isolate, descriptors,
-          SourceDialectKeyName(isolate, receiver, key, source_dialect),
-          source_dialect));
+    if (source_dialect != SourceDialect::kJsEng ||
+        !Protectors::IsJsEngOnlyIntact(isolate)) {
+      Handle<Object> name;
+      ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+          isolate, name,
+          SourceDialectKeyName(isolate, receiver, key, source_dialect));
+      descriptors_key = Handle<Name>::cast(
+          SourceDialectResolveKey(isolate, descriptors, name, source_dialect));
     }
     Maybe<bool> success = JSReceiver::CreateDataProperty(
         isolate, descriptors, descriptors_key, from_descriptor,

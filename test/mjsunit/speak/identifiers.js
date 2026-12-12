@@ -239,12 +239,14 @@ for (const dialect of kSpeakDialects) {
   assertEquals([1, false, 1, true, 'function'], f([1][Symbol.iterator]()));
 }
 
-// js-spa writing a protocol name that it spells differently gets a custom key.
+// js-spa writing a protocol name that it spells differently gets a custom key,
+// which collides with the protocol name in js-eng.
 {
   const o = evalWithDialect('js-spa', `({value: 1, valor: 2})`);
-  assertEquals(2, o.value);
   assertEquals(1, o['\uFDD0value']);
-  assertEquals(['\uFDD0value', 'value'], Object.keys(o));
+  assertEquals([2, 1], evalWithDialect('js-spa', `(o) => [o.valor, o.value]`)(o));
+  assertThrows(() => o.value, TypeError);
+  assertThrows(() => Object.keys(o), TypeError);
 }
 
 // Words that are core names only on some objects are as written on the
@@ -336,7 +338,8 @@ const o = {};
 o.name = 'n';
 [f, o, f.name, f.nombre, o.name];
 `);
-  assertEquals('f', f.name);
+  // js-eng code reads the custom key as the core name: a collision.
+  assertThrows(() => f.name, TypeError);
   assertEquals('g', f['\uFDD0name']);
   assertEquals(['name'], Object.keys(o));
   assertEquals(['g', 'f', 'n'],
@@ -946,4 +949,107 @@ Arreglo.prototipo.pega.llama(pila, 'x', 'y');
   check();
   %OptimizeFunctionOnNextCall(usa);
   check();
+}
+
+// Collisions: a key that one dialect defined, which another dialect would read
+// as a core name on that object. Defining such a key never throws; loading the
+// core name, or listing the key, in the other dialect does.
+{
+  // A js-spa custom "name" on a function, read in js-eng.
+  const f = evalWithDialect('js-spa', `
+const f = función f() {};
+f.name = 'g';
+f;
+`);
+  assertThrows(() => f.name, TypeError);
+  assertThrows(() => f['name'], TypeError);
+  assertThrows(() => Object.getOwnPropertyNames(f), TypeError);
+  assertEquals(['g', 'f'],
+               evalWithDialect('js-spa', `(f) => [f.name, f.nombre]`)(f));
+  // Other names of the object do not collide.
+  assertEquals(0, f.length);
+
+  // A js-eng "nombre" on a function, read in js-spa.
+  function g() {}
+  g.nombre = 1;
+  assertEquals(1, g.nombre);
+  assertThrows(() => evalWithDialect('js-spa', `(g) => g.nombre`)(g),
+               TypeError);
+  assertThrows(() => evalWithDialect('js-spa', `(g) => Objeto.claves(g)`)(g),
+               TypeError);
+  assertEquals(0, evalWithDialect('js-spa', `(g) => g.longitud`)(g));
+
+  // A language protocol spelling, written as data in js-eng.
+  const datos = {valor: 1};
+  assertEquals(1, datos.valor);
+  assertThrows(() => evalWithDialect('js-spa', `(o) => o.valor`)(datos),
+               TypeError);
+  assertThrows(
+      () => evalWithDialect('js-spa', `(o) => Objeto.claves(o)`)(datos),
+      TypeError);
+
+  // Words that are not core names on the object do not collide.
+  const persona = {nombre: 'Ana'};
+  assertEquals(['Ana', ['nombre']],
+               evalWithDialect('js-spa', `(o) => [o.nombre, Objeto.claves(o)]`)(
+                   persona));
+
+  // Inherited keys collide too: a js-spa class member that overrides a
+  // canonical name it spells differently is a custom key on the prototype.
+  const A = evalWithDialect('js-spa', `
+clase A { toString() { devuelve 'propio'; } }
+A;
+`);
+  const a = new A();
+  assertThrows(() => a.toString(), TypeError);
+  assertEquals('propio', evalWithDialect('js-spa', `(a) => a.toString()`)(a));
+  // The engine's own protocol lookups read the core name.
+  assertEquals('[object Object]', `${a}`);
+}
+
+// Collisions in every tier, and at megamorphic sites.
+{
+  const f = evalWithDialect('js-spa', `
+const f = función f() {};
+f.name = 'g';
+f;
+`);
+  function h() {}
+  const leeEng = (o) => o.name;
+  const leeEngClave = (o, k) => o[k];
+  const leeSpa = evalWithDialect('js-spa', `(o) => o.nombre`);
+  const k = function k() {};
+  k.nombre = 1;
+  const check = () => {
+    assertEquals('h', leeEng(h));
+    assertThrows(() => leeEng(f), TypeError);
+    assertEquals('h', leeEngClave(h, 'name'));
+    assertThrows(() => leeEngClave(f, 'name'), TypeError);
+    assertEquals('h', leeSpa(h));
+    assertThrows(() => leeSpa(k), TypeError);
+  };
+  for (const fn of [leeEng, leeEngClave, leeSpa]) {
+    %PrepareFunctionForOptimization(fn);
+  }
+  check();
+  for (const fn of [leeEng, leeEngClave, leeSpa]) %CompileBaseline(fn);
+  check();
+  for (const fn of [leeEng, leeEngClave, leeSpa]) {
+    %OptimizeMaglevOnNextCall(fn);
+  }
+  check();
+  for (const fn of [leeEng, leeEngClave, leeSpa]) {
+    %OptimizeFunctionOnNextCall(fn);
+  }
+  check();
+
+  const megamorfico = (o) => o.name;
+  const megamorficoClave = (o, k) => o[k];
+  for (let i = 0; i < 10; i++) {
+    const o = {['p' + i]: i, name: i};
+    assertEquals(i, megamorfico(o));
+    assertEquals(i, megamorficoClave(o, 'name'));
+  }
+  assertThrows(() => megamorfico(f), TypeError);
+  assertThrows(() => megamorficoClave(f, 'name'), TypeError);
 }

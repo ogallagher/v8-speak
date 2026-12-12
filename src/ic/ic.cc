@@ -33,6 +33,7 @@
 #include "src/objects/megadom-handler.h"
 #include "src/objects/property-descriptor.h"
 #include "src/objects/prototype.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/runtime/runtime.h"
 #include "src/tracing/trace-event.h"
 #include "src/tracing/tracing-category-observer.h"
@@ -481,6 +482,19 @@ MaybeHandle<Object> LoadIC::Load(Handle<Object> object, Handle<Name> name,
     // IC handling of private symbols/fields lookup on JSProxy is not
     // supported.
     if (object->IsJSProxy()) {
+      use_ic = false;
+    }
+  }
+
+  // A load of a core name from an object that holds a key that can collide
+  // with it in some source dialect throws if the key collides in the
+  // caller's dialect, and is never cached: the generic load stubs send loads
+  // from such objects back here.
+  if (!IsAnyHas() && !IsLoadGlobalIC()) {
+    Maybe<bool> cacheable = SourceDialectCheckLoad(isolate(), object, name);
+    if (cacheable.IsNothing()) return MaybeHandle<Object>();
+    if (!cacheable.FromJust() && use_ic) {
+      if (state() != MEGAMORPHIC) ConfigureVectorState(MEGAMORPHIC, name);
       use_ic = false;
     }
   }

@@ -16,6 +16,7 @@
 #include "src/objects/literal-objects-inl.h"
 #include "src/objects/lookup-inl.h"
 #include "src/objects/smi.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/runtime/runtime.h"
 
 namespace v8 {
@@ -655,6 +656,10 @@ MaybeHandle<Object> DefineClass(Isolate* isolate,
         MapEvent("InitialMap", empty_map, handle(prototype->map(), isolate),
                  "init class prototype"));
   }
+  // Class members are installed from templates, without the checks that
+  // ordinary property definitions make.
+  SourceDialectNoteKeys(isolate, constructor);
+  SourceDialectNoteKeys(isolate, prototype);
 
   return prototype;
 }
