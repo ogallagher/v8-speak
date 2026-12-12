@@ -40,6 +40,8 @@ ALL_VARIANT_FLAGS = {
         "--no-wasm-lazy-compilation"
     ]],
     "slow_path": [["--force-slow-path"]],
+    # js-eng code as it runs next to code in another source dialect (d8 only).
+    "speak_dialects": [["--preload-dialect-script"]],
     "stress": [[
         "--no-liftoff", "--stress-lazy-source-positions",
         "--no-wasm-generic-wrapper", "--no-wasm-lazy-compilation"

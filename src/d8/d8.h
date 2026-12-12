@@ -407,6 +407,8 @@ class ShellOptions {
   DisallowReassignment<bool> invoke_weak_callbacks = {"invoke-weak-callbacks",
                                                       false};
   DisallowReassignment<bool> omit_quit = {"omit-quit", false};
+  DisallowReassignment<bool> preload_dialect_script = {
+      "preload-dialect-script", false};
   DisallowReassignment<bool> wait_for_background_tasks = {
       "wait-for-background-tasks", true};
   DisallowReassignment<bool> simulate_errors = {"simulate-errors", false};

@@ -1,0 +1,151 @@
+{
+  "owners": [],
+  "name": "SourceDialects",
+  "binary": "d8-speak",
+  "run_count": 5,
+  "timeout": 300,
+  "units": "score",
+  "total": true,
+  "resources": [
+    "base.js"
+  ],
+  "tests": [
+    {
+      "name": "SourceDialects",
+      "path": [
+        "SourceDialects"
+      ],
+      "tests": [
+        {
+          "name": "Eng",
+          "main": "run.js",
+          "resources": [
+            "run.js",
+            "eng.js",
+            "spa.js"
+          ],
+          "test_flags": [
+            "eng"
+          ],
+          "results_regexp": "^SourceDialects\\-%s\\(Score\\): (.+)$",
+          "tests": [
+            {
+              "name": "PropertyAccess"
+            },
+            {
+              "name": "PolymorphicAccess"
+            },
+            {
+              "name": "BuiltinMethods"
+            },
+            {
+              "name": "BuiltinGlobals"
+            },
+            {
+              "name": "DynamicKeys"
+            },
+            {
+              "name": "ClassDefinition"
+            },
+            {
+              "name": "Protocols"
+            },
+            {
+              "name": "BoundaryBuiltins"
+            },
+            {
+              "name": "ResultObjects"
+            }
+          ]
+        },
+        {
+          "name": "EngWithDialects",
+          "main": "run.js",
+          "resources": [
+            "run.js",
+            "eng.js",
+            "spa.js"
+          ],
+          "flags": [
+            "--preload-dialect-script"
+          ],
+          "test_flags": [
+            "eng"
+          ],
+          "results_regexp": "^SourceDialects\\-%s\\(Score\\): (.+)$",
+          "tests": [
+            {
+              "name": "PropertyAccess"
+            },
+            {
+              "name": "PolymorphicAccess"
+            },
+            {
+              "name": "BuiltinMethods"
+            },
+            {
+              "name": "BuiltinGlobals"
+            },
+            {
+              "name": "DynamicKeys"
+            },
+            {
+              "name": "ClassDefinition"
+            },
+            {
+              "name": "Protocols"
+            },
+            {
+              "name": "BoundaryBuiltins"
+            },
+            {
+              "name": "ResultObjects"
+            }
+          ]
+        },
+        {
+          "name": "Spa",
+          "main": "run.js",
+          "resources": [
+            "run.js",
+            "eng.js",
+            "spa.js"
+          ],
+          "test_flags": [
+            "spa"
+          ],
+          "results_regexp": "^SourceDialects\\-%s\\(Score\\): (.+)$",
+          "tests": [
+            {
+              "name": "PropertyAccess"
+            },
+            {
+              "name": "PolymorphicAccess"
+            },
+            {
+              "name": "BuiltinMethods"
+            },
+            {
+              "name": "BuiltinGlobals"
+            },
+            {
+              "name": "DynamicKeys"
+            },
+            {
+              "name": "ClassDefinition"
+            },
+            {
+              "name": "Protocols"
+            },
+            {
+              "name": "BoundaryBuiltins"
+            },
+            {
+              "name": "ResultObjects"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

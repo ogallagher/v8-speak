@@ -65,6 +65,7 @@
 #include "src/parsing/parse-info.h"
 #include "src/parsing/parsing.h"
 #include "src/parsing/scanner-character-streams.h"
+#include "src/parsing/source-dialect.h"
 #include "src/profiler/profile-generator.h"
 #include "src/sandbox/testing.h"
 #include "src/snapshot/snapshot.h"
@@ -3669,6 +3670,17 @@ MaybeLocal<Context> Shell::CreateEvaluationContext(Isolate* isolate) {
         context->GetExtrasBindingObject()->Get(context, name).ToLocalChecked();
     context->Global()->Set(context, name, console).FromJust();
   }
+  if (options.preload_dialect_script) {
+    // Compile an empty script in a source dialect other than js-eng, so that
+    // js-eng code runs as it does next to code in another dialect: with the
+    // JsEngOnly protector invalid, as for testing js-eng regressions.
+    static_assert(std::size(i::kSourceDialects) > 1);
+    std::string source = std::string("//# sourceDialect=") +
+                         i::SourceDialectName(i::kSourceDialects[1]) + "\n";
+    Local<String> source_string =
+        String::NewFromUtf8(isolate, source.c_str()).ToLocalChecked();
+    if (Script::Compile(context, source_string).IsEmpty()) return {};
+  }
 
   return handle_scope.Escape(context);
 }
@@ -4787,6 +4799,9 @@ bool Shell::SetOptions(int argc, char* argv[]) {
       argv[i] = nullptr;
     } else if (strcmp(argv[i], "--omit-quit") == 0) {
       options.omit_quit = true;
+      argv[i] = nullptr;
+    } else if (strcmp(argv[i], "--preload-dialect-script") == 0) {
+      options.preload_dialect_script = true;
       argv[i] = nullptr;
     } else if (strcmp(argv[i], "--no-wait-for-background-tasks") == 0) {
       // TODO(herhut) Remove this flag once wasm compilation is fully

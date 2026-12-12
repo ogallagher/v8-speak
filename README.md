@@ -1,16 +1,16 @@
-# V8-Speak JavaScript Engine
+# v8-speak JavaScript Engine
 
-An augmentation of the V8 JS compiler to explore support for JS dialects. \
+An augmentation of the v8 JS compiler to explore support for JS dialects. \
 These interpreted languages derived from JS in aggregate are currently called **jspeak**.
 
 We already internationalize and localize applications written with JavaScript. \
 Why not do the same for the JavaScript language itself also? _(Rhetorical question; don't answer that here..)_
 
-## Relation to V8
+## Relation to v8
 
-V8-Speak is a fork of [V8](https://v8.dev), Google's open source JavaScript engine, taken from `branch-heads/11.3` (chosen with `tools/probe_v8_sdk_versions.sh` for compatibility with older macOS SDK 13). It is developed separately and does not track or merge back into upstream V8.
+v8-speak is a fork of [v8](https://v8.dev), Google's open source JavaScript engine, taken from `branch-heads/11.3` (chosen with `tools/probe_v8_sdk_versions.sh` for compatibility with older macOS SDK 13). It is developed separately and does not track or merge back into upstream v8.
 
-Upstream V8 material is external context only: the [v8.dev docs](https://v8.dev/docs) and inherited files (`docs/`, `OWNERS`, `CODE_OF_CONDUCT.md`, subdirectory READMEs, etc.) describe the inherited engine internals and build tooling. Upstream process (code review, commit format, bug tracker, owners, release schedule) does not apply to this repo. Issues and changes for this fork are tracked in the v8-speak GitHub repo (the `origin` remote below).
+Upstream v8 material is external context only: the [v8.dev docs](https://v8.dev/docs) and inherited files (`docs/`, `OWNERS`, `CODE_OF_CONDUCT.md`, subdirectory READMEs, etc.) describe the inherited engine internals and build tooling. Upstream process (code review, commit format, bug tracker, owners, release schedule) does not apply to this repo. Issues and changes for this fork are tracked in the v8-speak GitHub repo (the `origin` remote below).
 
 # Environment
 
@@ -27,7 +27,7 @@ cd v8-speak
 git checkout speak-main
 ```
 
-Optionally add upstream V8 as a remote for reference:
+Optionally add upstream v8 as a remote for reference:
 
 ```shell
 git remote add root https://chromium.googlesource.com/v8/v8.git
@@ -43,7 +43,7 @@ A script selects its dialect with a magic comment, in the same style as `sourceU
 //# sourceDialect=js-spa
 ```
 
-Without one, the dialect is the default set by the `--source-dialect` V8 flag, which is `js-eng` (standard JavaScript) unless given. The flag is useful where a magic comment can't reach, such as the interactive d8 shell, which compiles each line as its own script. Embedders such as node accept it as a V8 option:
+Without one, the dialect is the default set by the `--source-dialect` v8 flag, which is `js-eng` (standard JavaScript) unless given. The flag is useful where a magic comment can't reach, such as the interactive d8 shell, which compiles each line as its own script. Embedders such as node accept it as a v8 option:
 
 ```shell
 out/x64.debug/d8-speak --source-dialect=js-spa
@@ -81,7 +81,7 @@ Every other dialect's identifier list has one entry per canonical name, in the s
 
 ## Core identifiers
 
-A word is a core identifier only where its canonical (js-eng) name means something the engine defines: a builtin global, the arguments object, a language protocol, or a property the engine defined on the object. There, each dialect uses its own spelling, and V8 stores the canonical name: in js-spa, `materializaEnt` is the global `parseInt`, and a method written as `aCadena` is stored as `toString`, so string conversion finds it. Everywhere else, words are ordinary names, stored as written and read the same in every dialect: a js-spa object `{nombre: 'Ana'}` has the key `nombre`, and a js-eng module's export `length` is imported by js-spa code as `length`.
+A word is a core identifier only where its canonical (js-eng) name means something the engine defines: a builtin global, the arguments object, a language protocol, or a property the engine defined on the object. There, each dialect uses its own spelling, and v8 stores the canonical name: in js-spa, `materializaEnt` is the global `parseInt`, and a method written as `aCadena` is stored as `toString`, so string conversion finds it. Everywhere else, words are ordinary names, stored as written and read the same in every dialect: a js-spa object `{nombre: 'Ana'}` has the key `nombre`, and a js-eng module's export `length` is imported by js-spa code as `length`.
 
 A canonical name that a dialect spells differently is a custom name in that dialect where it would be core: js-spa `parseInt` is a global of its own, distinct from the builtin `materializaEnt`. It is stored under a custom key, the name prefixed with the Unicode noncharacter U+FDD0, which cannot occur in an identifier.
 
@@ -144,4 +144,36 @@ Key suites:
 - **cctest:** Older format of C++ tests.
 - **test262:** The ECMAScript conformance suite.
 
+js-eng code runs differently once a script in another dialect exists: builtins look up their caller's dialect and property accesses check for collisions. The `speak_dialects` variant runs tests in that state, through the d8 flag `--preload-dialect-script`, which compiles an empty script in another dialect at startup:
+
+```shell
+tools/run-tests.py --outdir=out/x64.release --variants=speak_dialects mjsunit test262
+```
+
+[test/js-perf-test/SourceDialects/](test/js-perf-test/SourceDialects/) benchmarks the same workloads written in each dialect, and js-eng with and without `--preload-dialect-script`. Run it on a release build:
+
+```shell
+tools/run_perf.py --arch=x64 --binary-override-path=out/x64.release/d8-speak test/js-perf-test/SourceDialects.json
+# or one dialect's workloads directly
+cd test/js-perf-test/SourceDialects && ../../../out/x64.release/d8-speak run.js -- eng
+```
+
 See [v8.dev/docs/test](https://v8.dev/docs/test) for the underlying test tooling.
+
+# Benchmark performance
+
+Measured using compiled release version of `d8-speak` cli interpreter on a machine with mac os 12.7 (2015), 8GB memory, 4 core cpu.
+Table shows each variant's score as a ratio of Eng (higher is faster). Deviation between runs is about 5%.
+
+| Workload | Eng score | EngWithDialects / Eng | Spa / Eng |
+|---|---|---|---|
+| PropertyAccess | 3677 | 1.04 | 0.90 |
+| PolymorphicAccess | 10350 | 1.02 | 0.20 |
+| BuiltinMethods | 30356 | 1.02 | 0.22 |
+| BuiltinGlobals | 23956 | 1.01 | 0.26 |
+| DynamicKeys | 8396 | 1.04 | 0.71 |
+| ClassDefinition | 1478 | 0.74 | 0.60 |
+| Protocols | 26248 | 0.99 | 0.74 |
+| BoundaryBuiltins | 2677 | 0.15 | 0.11 |
+| ResultObjects | 472 | 0.98 | 0.98 |
+| **Total (geomean)** | 6079 | **0.79** | **0.41** |
