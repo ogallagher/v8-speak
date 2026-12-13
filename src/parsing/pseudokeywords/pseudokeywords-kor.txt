@@ -1,9 +1,12 @@
 인수, PseudoKeywordName::kArguments
-가명, PseudoKeywordName::kAs
-생성, PseudoKeywordName::kConstructor
-계산, PseudoKeywordName::kEval
+별칭, PseudoKeywordName::kAs
+단언, PseudoKeywordName::kAssert
+생성자, PseudoKeywordName::kConstructor
+평가, PseudoKeywordName::kEval
 출처, PseudoKeywordName::kFrom
 메타, PseudoKeywordName::kMeta
-각자, PseudoKeywordName::kOf
+각각, PseudoKeywordName::kOf
 __원형__, PseudoKeywordName::kProto
 대상, PseudoKeywordName::kTarget
+asm 사용, PseudoKeywordName::kUseAsm
+엄격 사용, PseudoKeywordName::kUseStrict
