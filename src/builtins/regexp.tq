@@ -425,8 +425,11 @@ transitioning macro IsRegExp(implicit context: Context)(obj: JSAny): bool {
   return false;
 }
 
+// The last argument is the regexp whose source dialect the new regexp's
+// pattern has, or undefined for the dialect of the calling code (see
+// Runtime_RegExpInitializeAndCompile).
 extern runtime RegExpInitializeAndCompile(
-    Context, JSRegExp, String, String): JSAny;
+    Context, JSRegExp, String, String, JSRegExp|Undefined): JSAny;
 
 @export
 transitioning macro RegExpCreate(implicit context: Context)(
@@ -443,6 +446,19 @@ transitioning macro RegExpCreate(implicit context: Context)(
       maybeString == Undefined ? kEmptyString : ToString_Inline(maybeString);
   const regexp =
       UnsafeCast<JSRegExp>(AllocateFastOrSlowJSObjectFromMap(initialMap));
-  return RegExpInitializeAndCompile(context, regexp, pattern, flags);
+  return RegExpInitializeAndCompile(context, regexp, pattern, flags, Undefined);
+}
+
+// Creates a regexp with |source|, the pattern of |original|, and the source
+// dialect of |original|, as constructing one from |original| does.
+transitioning macro RegExpCreateFrom(implicit context: Context)(
+    nativeContext: NativeContext, original: JSRegExp, source: String|Undefined,
+    flags: String): JSAny {
+  const regexpFun = LoadRegExpFunction(nativeContext);
+  const initialMap = UnsafeCast<Map>(regexpFun.prototype_or_initial_map);
+  const pattern: String = UnsafeCast<String>(source);
+  const regexp =
+      UnsafeCast<JSRegExp>(AllocateFastOrSlowJSObjectFromMap(initialMap));
+  return RegExpInitializeAndCompile(context, regexp, pattern, flags, original);
 }
 }

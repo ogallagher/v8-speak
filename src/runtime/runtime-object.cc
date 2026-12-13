@@ -1331,6 +1331,14 @@ RUNTIME_FUNCTION(Runtime_SourceDialectNoteResult) {
   return *result;
 }
 
+RUNTIME_FUNCTION(Runtime_SourceDialectNoteKeys) {
+  HandleScope scope(isolate);
+  DCHECK_EQ(1, args.length());
+  Handle<JSObject> object = args.at<JSObject>(0);
+  SourceDialectNoteKeys(isolate, object);
+  return *object;
+}
+
 RUNTIME_FUNCTION(Runtime_DefineKeyedOwnPropertyInLiteral) {
   HandleScope scope(isolate);
   DCHECK_EQ(6, args.length());

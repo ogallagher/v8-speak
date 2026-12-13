@@ -11,6 +11,7 @@
 #include "src/objects/heap-number-inl.h"
 #include "src/objects/js-regexp-inl.h"
 #include "src/objects/literal-objects-inl.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/runtime/runtime.h"
 
 namespace v8 {
@@ -651,7 +652,8 @@ RUNTIME_FUNCTION(Runtime_CreateRegExpLiteral) {
     // We don't have a vector; don't create a boilerplate, simply construct a
     // plain JSRegExp instance and return it.
     RETURN_RESULT_OR_FAILURE(
-        isolate, JSRegExp::New(isolate, pattern, JSRegExp::Flags(flags)));
+        isolate, JSRegExp::New(isolate, pattern, JSRegExp::Flags(flags),
+                    SourceDialectOfCaller(isolate)));
   }
 
   Handle<FeedbackVector> vector = Handle<FeedbackVector>::cast(maybe_vector);
@@ -667,7 +669,8 @@ RUNTIME_FUNCTION(Runtime_CreateRegExpLiteral) {
   Handle<JSRegExp> regexp_instance;
   ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
       isolate, regexp_instance,
-      JSRegExp::New(isolate, pattern, JSRegExp::Flags(flags)));
+      JSRegExp::New(isolate, pattern, JSRegExp::Flags(flags),
+                    SourceDialectOfCaller(isolate)));
 
   // JSRegExp literal sites are initialized in a two-step process:
   // Uninitialized-Preinitialized, and Preinitialized-Initialized.

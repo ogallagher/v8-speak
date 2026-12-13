@@ -22,3 +22,10 @@ assertTrue(
 
 const datos = {valor: 1};
 assertEquals(undefined, evalWithDialect('js-spa', `(o) => o.valor`)(datos));
+
+// Named capture groups.
+const grupos = /(?<valor>1)/.exec('1').groups;
+assertEquals(undefined, evalWithDialect('js-spa', `(g) => g.valor`)(grupos));
+assertEquals('',
+             evalWithDialect('js-spa', `(re) => '1'.reemplaza(re, '$<valor>')`)(
+                 /(?<valor>1)/));

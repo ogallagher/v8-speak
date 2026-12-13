@@ -430,6 +430,41 @@ V8_EXPORT_PRIVATE Handle<Name> SourceDialectMemberFunctionName(
 V8_EXPORT_PRIVATE void SourceDialectNoteResult(Isolate* isolate,
                                                Handle<JSObject> result);
 
+// RegExp named capture groups. The name of a group is the key of its
+// property on the groups objects of matches, which have no prototype: the key
+// the name has in a null-prototype object literal written in the pattern's
+// source dialect. So language protocol names convert (js-spa "valor" is the
+// key "value", and js-spa "value" a custom key), and other words are as
+// written. $<name> in a replacement pattern reads the group like
+// groups[name] in the dialect of the code that passed the pattern.
+
+// Returns the key of the named capture group |name|, written in
+// |source_dialect| code. Sets |*may_collide| to whether the key can collide
+// on a groups object in some dialect, whether or not the JsEngOnly protector
+// is intact (see SourceDialectIsCollidableKey).
+V8_EXPORT_PRIVATE Handle<String> SourceDialectGroupNameKey(
+    Isolate* isolate, Handle<String> name, SourceDialect source_dialect,
+    bool* may_collide);
+
+// Returns whether |key|, the key of a named capture group, is the key of the
+// group name |name| written in |source_dialect| code (see
+// SourceDialectGroupNameKey). Does not allocate.
+V8_EXPORT_PRIVATE bool SourceDialectGroupNameIs(
+    String key, SourceDialect source_dialect,
+    base::Vector<const uint8_t> name);
+V8_EXPORT_PRIVATE bool SourceDialectGroupNameIs(
+    String key, SourceDialect source_dialect,
+    base::Vector<const base::uc16> name);
+
+// Checks a read of the named capture group with key |key| by the calling
+// JavaScript code, from the groups of a match of a regexp whose capture name
+// map is |capture_name_map|, as SourceDialectCheckAccess checks a load from
+// the groups object: throws a TypeError if a key of the map collides with
+// |key| in the caller's source dialect. For $<name> in replacement patterns,
+// which the groups object may not exist for.
+V8_EXPORT_PRIVATE Maybe<bool> SourceDialectCheckGroupNameAccess(
+    Isolate* isolate, Handle<FixedArray> capture_name_map, Handle<String> key);
+
 // Collision detection.
 //
 // A key that one dialect defined collides in dialect D where D would show it

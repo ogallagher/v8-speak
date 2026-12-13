@@ -144,10 +144,12 @@ class CompilationCacheTable
       int position);
 
   // The RegExp cache contains JSRegExp::data fixed arrays.
-  Handle<Object> LookupRegExp(Handle<String> source, JSRegExp::Flags flags);
+  Handle<Object> LookupRegExp(Handle<String> source, JSRegExp::Flags flags,
+                              SourceDialect source_dialect);
   static Handle<CompilationCacheTable> PutRegExp(
       Isolate* isolate, Handle<CompilationCacheTable> cache, Handle<String> src,
-      JSRegExp::Flags flags, Handle<FixedArray> value);
+      JSRegExp::Flags flags, SourceDialect source_dialect,
+      Handle<FixedArray> value);
 
   void Remove(Object value);
   void RemoveEntry(InternalIndex entry);

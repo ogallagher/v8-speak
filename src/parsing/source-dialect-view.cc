@@ -1531,6 +1531,123 @@ void SourceDialectNoteResult(Isolate* isolate, Handle<JSObject> result) {
                         isolate->factory()->true_value(), NONE);
 }
 
+namespace {
+
+// Returns whether |index| is a language protocol name, the only core names
+// on groups objects, which have no prototype.
+bool IsProtocolName(CoreIdentifierIndex index) {
+  return index != kNoCoreIdentifier &&
+         (CoreIdentifierCategories(index) & kCoreIdentifierProtocol);
+}
+
+// Returns how a null-prototype object literal written in |source_dialect|
+// stores the key |name|: kCanonicalName or kCustomKey for language protocol
+// names, and kUnchanged otherwise.
+template <typename Char>
+SourceDialectView GroupNameView(SourceDialect source_dialect,
+                                base::Vector<const Char> name) {
+  SourceDialectView view = SourceDialectToKey(source_dialect, name);
+  if (!IsProtocolName(view.index)) return {};
+  return view;
+}
+
+// Returns whether the key |key| of a groups object collides in some
+// dialect: a dialect would read it as a language protocol name.
+template <typename Char>
+bool GroupKeyMayCollide(base::Vector<const Char> key) {
+  for (SourceDialect reader : kSourceDialects) {
+    SourceDialectView shown = SourceDialectToString(reader, key);
+    if (shown.kind == SourceDialectView::Kind::kCollision &&
+        IsProtocolName(shown.index)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+template <typename Char>
+bool GroupNameIs(String key, SourceDialect source_dialect,
+                 base::Vector<const Char> name) {
+  SourceDialectView view = GroupNameView(source_dialect, name);
+  if (view.kind == SourceDialectView::Kind::kUnchanged) {
+    return key.IsEqualTo(name);
+  }
+  const char* canonical = CoreIdentifierCanonicalName(view.index);
+  int length = static_cast<int>(std::strlen(canonical));
+  if (view.kind == SourceDialectView::Kind::kCanonicalName) {
+    return key.IsOneByteEqualTo(base::Vector<const char>(canonical, length));
+  }
+  DCHECK_EQ(view.kind, SourceDialectView::Kind::kCustomKey);
+  if (key.length() != length + 1 ||
+      key.Get(0) != kSourceDialectCustomKeyPrefix) {
+    return false;
+  }
+  for (int i = 0; i < length; i++) {
+    if (key.Get(i + 1) != static_cast<uint8_t>(canonical[i])) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+Handle<String> SourceDialectGroupNameKey(Isolate* isolate, Handle<String> name,
+                                         SourceDialect source_dialect,
+                                         bool* may_collide) {
+  name = String::Flatten(isolate, name);
+  SourceDialectView view;
+  {
+    DisallowGarbageCollection no_gc;
+    String::FlatContent content = name->GetFlatContent(no_gc);
+    view = content.IsOneByte()
+               ? GroupNameView(source_dialect, content.ToOneByteVector())
+               : GroupNameView(source_dialect, content.ToUC16Vector());
+  }
+  Handle<String> key = name;
+  if (view.kind == SourceDialectView::Kind::kCanonicalName) {
+    key = InternalizeSpelling(isolate, CoreIdentifierCanonicalName(view.index));
+  } else if (view.kind == SourceDialectView::Kind::kCustomKey) {
+    key = NewCustomKey(isolate, view.index);
+  }
+  key = String::Flatten(isolate, key);
+  DisallowGarbageCollection no_gc;
+  String::FlatContent content = key->GetFlatContent(no_gc);
+  *may_collide = content.IsOneByte()
+                     ? GroupKeyMayCollide(content.ToOneByteVector())
+                     : GroupKeyMayCollide(content.ToUC16Vector());
+  return key;
+}
+
+bool SourceDialectGroupNameIs(String key, SourceDialect source_dialect,
+                              base::Vector<const uint8_t> name) {
+  return GroupNameIs(key, source_dialect, name);
+}
+
+bool SourceDialectGroupNameIs(String key, SourceDialect source_dialect,
+                              base::Vector<const base::uc16> name) {
+  return GroupNameIs(key, source_dialect, name);
+}
+
+Maybe<bool> SourceDialectCheckGroupNameAccess(
+    Isolate* isolate, Handle<FixedArray> capture_name_map, Handle<String> key) {
+  if (v8_flags.ignore_dialect_name_collisions ||
+      Protectors::IsJsEngOnlyIntact(isolate)) {
+    return Just(true);
+  }
+  CoreIdentifierIndex index = CanonicalNameIndex(isolate, key);
+  if (!IsProtocolName(index)) return Just(true);
+  SourceDialect reader = SourceDialectOfCaller(isolate);
+  Handle<String> reader_key = CollisionKey(isolate, reader, index);
+  // The format of the map is documented at
+  // JSRegExp::kIrregexpCaptureNameMapIndex.
+  for (int i = 0; i < capture_name_map->length(); i += 2) {
+    if (capture_name_map->get(i) == *reader_key) {
+      ThrowCollision(isolate, reader, index);
+      return Nothing<bool>();
+    }
+  }
+  return Just(true);
+}
+
 MaybeHandle<Object> SourceDialectCheckedCallerKey(Isolate* isolate,
                                                   Handle<Object> receiver,
                                                   Handle<Object> key,

@@ -108,6 +108,7 @@
 #include "src/parsing/parser.h"
 #include "src/parsing/pending-compilation-error-handler.h"
 #include "src/parsing/scanner-character-streams.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/profiler/cpu-profiler.h"
 #include "src/profiler/heap-profiler.h"
 #include "src/profiler/heap-snapshot-generator-inl.h"
@@ -7989,7 +7990,8 @@ MaybeLocal<v8::RegExp> v8::RegExp::New(Local<Context> context,
   Local<v8::RegExp> result;
   has_pending_exception =
       !ToLocal<RegExp>(i::JSRegExp::New(i_isolate, Utils::OpenHandle(*pattern),
-                                        static_cast<i::JSRegExp::Flags>(flags)),
+                                        static_cast<i::JSRegExp::Flags>(flags),
+                                        i::SourceDialectOfCaller(i_isolate)),
                        &result);
   RETURN_ON_FAILED_EXECUTION(RegExp);
   RETURN_ESCAPED(result);
@@ -8008,7 +8010,8 @@ MaybeLocal<v8::RegExp> v8::RegExp::NewWithBacktrackLimit(
   Local<v8::RegExp> result;
   has_pending_exception = !ToLocal<RegExp>(
       i::JSRegExp::New(i_isolate, Utils::OpenHandle(*pattern),
-                       static_cast<i::JSRegExp::Flags>(flags), backtrack_limit),
+                       static_cast<i::JSRegExp::Flags>(flags),
+                       i::SourceDialectOfCaller(i_isolate), backtrack_limit),
       &result);
   RETURN_ON_FAILED_EXECUTION(RegExp);
   RETURN_ESCAPED(result);

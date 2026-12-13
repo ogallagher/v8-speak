@@ -353,6 +353,7 @@ namespace internal {
   F(SourceDialectCheckAccess, 3, 1)                                    \
   F(SourceDialectSetFunctionName, 3, 1)                                \
   F(SourceDialectNoteResult, 1, 1)                                     \
+  F(SourceDialectNoteKeys, 1, 1)                                       \
   F(ObjectValues, 1, 1)                                                \
   F(ObjectValuesSkipFastPath, 1, 1)                                    \
   F(OptimizeObjectForAddingMultipleProperties, 2, 1)                   \
@@ -429,7 +430,7 @@ namespace internal {
   F(RegExpExperimentalOneshotExec, 4, 1)                         \
   F(RegExpExperimentalOneshotExecTreatMatchAtEndAsFailure, 4, 1) \
   F(RegExpExecMultiple, 3, 1)                                    \
-  F(RegExpInitializeAndCompile, 3, 1)                            \
+  F(RegExpInitializeAndCompile, 4, 1)                            \
   F(RegExpReplaceRT, 3, 1)                                       \
   F(RegExpSplit, 3, 1)                                           \
   F(RegExpStringFromFlags, 1, 1)                                 \

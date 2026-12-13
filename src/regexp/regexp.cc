@@ -10,6 +10,7 @@
 #include "src/execution/interrupts-scope.h"
 #include "src/heap/heap-inl.h"
 #include "src/objects/js-regexp-inl.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/regexp/experimental/experimental.h"
 #include "src/regexp/regexp-bytecode-generator.h"
 #include "src/regexp/regexp-bytecodes.h"
@@ -38,7 +39,8 @@ class RegExpImpl final : public AllStatic {
   // Prepares a JSRegExp object with Irregexp-specific data.
   static void IrregexpInitialize(Isolate* isolate, Handle<JSRegExp> re,
                                  Handle<String> pattern, RegExpFlags flags,
-                                 int capture_count, uint32_t backtrack_limit);
+                                 int capture_count, uint32_t backtrack_limit,
+                                 SourceDialect source_dialect);
 
   // Prepare a RegExp for being executed one or more times (using
   // IrregexpExecOnce) on the subject.
@@ -194,10 +196,12 @@ bool HasFewDifferentCharacters(Handle<String> pattern) {
 // static
 MaybeHandle<Object> RegExp::Compile(Isolate* isolate, Handle<JSRegExp> re,
                                     Handle<String> pattern, RegExpFlags flags,
+                                    SourceDialect source_dialect,
                                     uint32_t backtrack_limit) {
   DCHECK(pattern->IsFlat());
 
-  // Caching is based only on the pattern and flags, but code also differs when
+  // Caching is based only on the pattern, flags and source dialect (which
+  // gives named capture groups their keys), but code also differs when
   // a backtrack limit is set. A present backtrack limit is very much *not* the
   // common case, so just skip the cache for these.
   const bool is_compilation_cache_enabled =
@@ -208,7 +212,7 @@ MaybeHandle<Object> RegExp::Compile(Isolate* isolate, Handle<JSRegExp> re,
   if (is_compilation_cache_enabled) {
     compilation_cache = isolate->compilation_cache();
     MaybeHandle<FixedArray> maybe_cached = compilation_cache->LookupRegExp(
-        pattern, JSRegExp::AsJSRegExpFlags(flags));
+        pattern, JSRegExp::AsJSRegExpFlags(flags), source_dialect);
     Handle<FixedArray> cached;
     if (maybe_cached.ToHandle(&cached)) {
       re->set_data(*cached);
@@ -233,7 +237,7 @@ MaybeHandle<Object> RegExp::Compile(Isolate* isolate, Handle<JSRegExp> re,
                                        parse_result.capture_count)) {
     DCHECK(v8_flags.enable_experimental_regexp_engine);
     ExperimentalRegExp::Initialize(isolate, re, pattern, flags,
-                                   parse_result.capture_count);
+                                   parse_result.capture_count, source_dialect);
     has_been_compiled = true;
   } else if (flags & JSRegExp::kLinear) {
     DCHECK(v8_flags.enable_experimental_regexp_engine);
@@ -245,7 +249,7 @@ MaybeHandle<Object> RegExp::Compile(Isolate* isolate, Handle<JSRegExp> re,
                                           RegExpError::kNotLinear);
     }
     ExperimentalRegExp::Initialize(isolate, re, pattern, flags,
-                                   parse_result.capture_count);
+                                   parse_result.capture_count, source_dialect);
     has_been_compiled = true;
   } else if (parse_result.simple && !IsIgnoreCase(flags) && !IsSticky(flags) &&
              !HasFewDifferentCharacters(pattern)) {
@@ -269,7 +273,8 @@ MaybeHandle<Object> RegExp::Compile(Isolate* isolate, Handle<JSRegExp> re,
   }
   if (!has_been_compiled) {
     RegExpImpl::IrregexpInitialize(isolate, re, pattern, flags,
-                                   parse_result.capture_count, backtrack_limit);
+                                   parse_result.capture_count, backtrack_limit,
+                                   source_dialect);
   }
   DCHECK(re->data().IsFixedArray());
   // Compilation succeeded so the data is set on the regexp
@@ -277,7 +282,7 @@ MaybeHandle<Object> RegExp::Compile(Isolate* isolate, Handle<JSRegExp> re,
   Handle<FixedArray> data(FixedArray::cast(re->data()), isolate);
   if (is_compilation_cache_enabled) {
     compilation_cache->PutRegExp(pattern, JSRegExp::AsJSRegExpFlags(flags),
-                                 data);
+                                 source_dialect, data);
   }
 
   return re;
@@ -505,7 +510,9 @@ struct RegExpCaptureIndexLess {
 
 // static
 Handle<FixedArray> RegExp::CreateCaptureNameMap(
-    Isolate* isolate, ZoneVector<RegExpCapture*>* named_captures) {
+    Isolate* isolate, ZoneVector<RegExpCapture*>* named_captures,
+    SourceDialect source_dialect, bool* may_collide) {
+  *may_collide = false;
   if (named_captures == nullptr) return Handle<FixedArray>();
 
   DCHECK(!named_captures->empty());
@@ -526,6 +533,11 @@ Handle<FixedArray> RegExp::CreateCaptureNameMap(
     // CSA code in ConstructNewResultFromMatchInfo requires these strings to be
     // internalized so they can be used as property names in the 'exec' results.
     Handle<String> name = isolate->factory()->InternalizeString(capture_name);
+    // The view gives distinct names distinct keys, so keys do not repeat.
+    bool name_may_collide;
+    name = isolate->factory()->InternalizeString(SourceDialectGroupNameKey(
+        isolate, name, source_dialect, &name_may_collide));
+    *may_collide |= name_may_collide;
     array->set(i * 2, *name);
     array->set(i * 2 + 1, Smi::FromInt(capture->index()));
 
@@ -596,9 +608,12 @@ bool RegExpImpl::CompileIrregexp(Isolate* isolate, Handle<JSRegExp> re,
         BUILTIN_CODE(isolate, RegExpInterpreterTrampoline);
     data->set(JSRegExp::code_index(is_one_byte), *trampoline);
   }
-  Handle<FixedArray> capture_name_map =
-      RegExp::CreateCaptureNameMap(isolate, compile_data.named_captures);
+  bool group_names_may_collide;
+  Handle<FixedArray> capture_name_map = RegExp::CreateCaptureNameMap(
+      isolate, compile_data.named_captures, re->source_dialect(),
+      &group_names_may_collide);
   re->set_capture_name_map(capture_name_map);
+  re->set_group_names_may_collide(group_names_may_collide);
   int register_max = IrregexpMaxRegisterCount(*data);
   if (compile_data.register_count > register_max) {
     SetIrregexpMaxRegisterCount(*data, compile_data.register_count);
@@ -640,11 +655,12 @@ Code RegExpImpl::IrregexpNativeCode(FixedArray re, bool is_one_byte) {
 void RegExpImpl::IrregexpInitialize(Isolate* isolate, Handle<JSRegExp> re,
                                     Handle<String> pattern, RegExpFlags flags,
                                     int capture_count,
-                                    uint32_t backtrack_limit) {
+                                    uint32_t backtrack_limit,
+                                    SourceDialect source_dialect) {
   // Initialize compiled code entries to null.
-  isolate->factory()->SetRegExpIrregexpData(re, pattern,
-                                            JSRegExp::AsJSRegExpFlags(flags),
-                                            capture_count, backtrack_limit);
+  isolate->factory()->SetRegExpIrregexpData(
+      re, pattern, JSRegExp::AsJSRegExpFlags(flags), capture_count,
+      backtrack_limit, source_dialect);
 }
 
 // static

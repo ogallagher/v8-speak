@@ -1604,6 +1604,7 @@ void JSRegExp::JSRegExpVerify(Isolate* isolate) {
       CHECK_EQ(arr.get(JSRegExp::kIrregexpTicksUntilTierUpIndex),
                uninitialized);
       CHECK_EQ(arr.get(JSRegExp::kIrregexpBacktrackLimit), uninitialized);
+      CHECK(arr.get(JSRegExp::kIrregexpSourceDialectIndex).IsSmi());
       break;
     }
     case JSRegExp::IRREGEXP: {
@@ -1642,6 +1643,7 @@ void JSRegExp::JSRegExpVerify(Isolate* isolate) {
       CHECK(arr.get(JSRegExp::kIrregexpMaxRegisterCountIndex).IsSmi());
       CHECK(arr.get(JSRegExp::kIrregexpTicksUntilTierUpIndex).IsSmi());
       CHECK(arr.get(JSRegExp::kIrregexpBacktrackLimit).IsSmi());
+      CHECK(arr.get(JSRegExp::kIrregexpSourceDialectIndex).IsSmi());
       break;
     }
     default:

@@ -189,14 +189,20 @@ class EvalCacheKey : public HashTableKey {
   int position_;
 };
 
-// RegExpKey carries the source and flags of a regular expression as key.
+// RegExpKey carries the source, flags and source dialect of a regular
+// expression as key. The dialect gives named capture groups their keys, so
+// regexps compiled for different dialects do not share data, except atom
+// data, which has no captures. The hash does not include the dialect, since
+// atom data does not record it.
 class RegExpKey : public HashTableKey {
  public:
-  RegExpKey(Handle<String> string, JSRegExp::Flags flags)
+  RegExpKey(Handle<String> string, JSRegExp::Flags flags,
+            SourceDialect source_dialect)
       : HashTableKey(
             CompilationCacheShape::RegExpHash(*string, Smi::FromInt(flags))),
         string_(string),
-        flags_(Smi::FromInt(flags)) {}
+        flags_(Smi::FromInt(flags)),
+        source_dialect_(source_dialect) {}
 
   // Rather than storing the key in the hash table, a pointer to the
   // stored value is stored where the key should be.  IsMatch then
@@ -204,12 +210,21 @@ class RegExpKey : public HashTableKey {
   // a key to a key.
   bool IsMatch(Object obj) override {
     FixedArray val = FixedArray::cast(obj);
-    return string_->Equals(String::cast(val.get(JSRegExp::kSourceIndex))) &&
-           (flags_ == val.get(JSRegExp::kFlagsIndex));
+    if (!string_->Equals(String::cast(val.get(JSRegExp::kSourceIndex))) ||
+        flags_ != val.get(JSRegExp::kFlagsIndex)) {
+      return false;
+    }
+    JSRegExp::Type type = static_cast<JSRegExp::Type>(
+        Smi::ToInt(val.get(JSRegExp::kTagIndex)));
+    return !JSRegExp::TypeSupportsCaptures(type) ||
+           JSRegExp::SourceDialectField::decode(Smi::ToInt(
+               val.get(JSRegExp::kIrregexpSourceDialectIndex))) ==
+               source_dialect_;
   }
 
   Handle<String> string_;
   Smi flags_;
+  SourceDialect source_dialect_;
 };
 
 // CodeKey carries the SharedFunctionInfo key associated with a
@@ -427,11 +442,11 @@ InfoCellPair CompilationCacheTable::LookupEval(
   return InfoCellPair(isolate, SharedFunctionInfo::cast(obj), feedback_cell);
 }
 
-Handle<Object> CompilationCacheTable::LookupRegExp(Handle<String> src,
-                                                   JSRegExp::Flags flags) {
+Handle<Object> CompilationCacheTable::LookupRegExp(
+    Handle<String> src, JSRegExp::Flags flags, SourceDialect source_dialect) {
   Isolate* isolate = GetIsolate();
   DisallowGarbageCollection no_gc;
-  RegExpKey key(src, flags);
+  RegExpKey key(src, flags, source_dialect);
   InternalIndex entry = FindEntry(isolate, &key);
   if (entry.is_not_found()) return isolate->factory()->undefined_value();
   return Handle<Object>(PrimaryValueAt(entry), isolate);
@@ -542,8 +557,9 @@ Handle<CompilationCacheTable> CompilationCacheTable::PutEval(
 
 Handle<CompilationCacheTable> CompilationCacheTable::PutRegExp(
     Isolate* isolate, Handle<CompilationCacheTable> cache, Handle<String> src,
-    JSRegExp::Flags flags, Handle<FixedArray> value) {
-  RegExpKey key(src, flags);
+    JSRegExp::Flags flags, SourceDialect source_dialect,
+    Handle<FixedArray> value) {
+  RegExpKey key(src, flags, source_dialect);
   cache = EnsureCapacity(isolate, cache);
   InternalIndex entry = cache->FindInsertionEntry(isolate, key.Hash());
   // We store the value in the key slot, and compare the search key

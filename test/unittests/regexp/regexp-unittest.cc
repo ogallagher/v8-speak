@@ -650,7 +650,8 @@ static Handle<JSRegExp> CreateJSRegExp(Handle<String> source, Handle<Code> code,
       Handle<JSRegExp>::cast(factory->NewJSObject(constructor));
 
   factory->SetRegExpIrregexpData(regexp, source, {}, 0,
-                                 JSRegExp::kNoBacktrackLimit);
+                                 JSRegExp::kNoBacktrackLimit,
+                                 SourceDialect::kJsEng);
   const bool is_latin1 = !is_unicode;
   regexp->set_code(is_latin1, code);
 

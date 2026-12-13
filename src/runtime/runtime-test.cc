@@ -34,6 +34,7 @@
 #include "src/objects/js-function-inl.h"
 #include "src/objects/js-regexp-inl.h"
 #include "src/objects/smi.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/profiler/heap-snapshot-generator.h"
 #include "src/regexp/regexp.h"
 #include "src/snapshot/snapshot.h"
@@ -1704,7 +1705,8 @@ RUNTIME_FUNCTION(Runtime_NewRegExpWithBacktrackLimit) {
       JSRegExp::FlagsFromString(isolate, flags_string).value();
 
   RETURN_RESULT_OR_FAILURE(
-      isolate, JSRegExp::New(isolate, pattern, flags, backtrack_limit));
+      isolate, JSRegExp::New(isolate, pattern, flags,
+                             SourceDialectOfCaller(isolate), backtrack_limit));
 }
 
 RUNTIME_FUNCTION(Runtime_Is64Bit) {

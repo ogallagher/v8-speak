@@ -9,14 +9,15 @@
 #include "src/objects/code.h"
 #include "src/objects/js-array-inl.h"
 #include "src/objects/js-regexp-inl.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/regexp/regexp.h"
 
 namespace v8 {
 namespace internal {
 
 Handle<JSRegExpResultIndices> JSRegExpResultIndices::BuildIndices(
-    Isolate* isolate, Handle<RegExpMatchInfo> match_info,
-    Handle<Object> maybe_names) {
+    Isolate* isolate, Handle<JSRegExp> regexp,
+    Handle<RegExpMatchInfo> match_info, Handle<Object> maybe_names) {
   Handle<JSRegExpResultIndices> indices(Handle<JSRegExpResultIndices>::cast(
       isolate->factory()->NewJSObjectFromMap(
           isolate->regexp_result_indices_map())));
@@ -102,6 +103,13 @@ Handle<JSRegExpResultIndices> JSRegExpResultIndices::BuildIndices(
   Handle<JSObject> js_group_names =
       isolate->factory()->NewSlowJSObjectWithPropertiesAndElements(
           null, group_names, elements);
+  // The keys are added without the checks for keys that can collide between
+  // source dialects; see SourceDialectNoteKeys.
+  if (JSRegExp::GroupNamesMayCollideField::decode(Smi::ToInt(
+          FixedArray::cast(regexp->data())
+              .get(JSRegExp::kIrregexpSourceDialectIndex)))) {
+    SourceDialectNoteKeys(isolate, js_group_names);
+  }
   indices->FastPropertyAtPut(groups_index, *js_group_names);
   return indices;
 }
@@ -142,12 +150,14 @@ Handle<String> JSRegExp::StringFromFlags(Isolate* isolate,
 
 // static
 MaybeHandle<JSRegExp> JSRegExp::New(Isolate* isolate, Handle<String> pattern,
-                                    Flags flags, uint32_t backtrack_limit) {
+                                    Flags flags, SourceDialect source_dialect,
+                                    uint32_t backtrack_limit) {
   Handle<JSFunction> constructor = isolate->regexp_function();
   Handle<JSRegExp> regexp =
       Handle<JSRegExp>::cast(isolate->factory()->NewJSObject(constructor));
 
-  return JSRegExp::Initialize(regexp, pattern, flags, backtrack_limit);
+  return JSRegExp::Initialize(regexp, pattern, flags, source_dialect,
+                              backtrack_limit);
 }
 
 Object JSRegExp::code(bool is_latin1) const {
@@ -228,7 +238,8 @@ void JSRegExp::MarkTierUpForNextExec() {
 // static
 MaybeHandle<JSRegExp> JSRegExp::Initialize(Handle<JSRegExp> regexp,
                                            Handle<String> source,
-                                           Handle<String> flags_string) {
+                                           Handle<String> flags_string,
+                                           SourceDialect source_dialect) {
   Isolate* isolate = regexp->GetIsolate();
   base::Optional<Flags> flags =
       JSRegExp::FlagsFromString(isolate, flags_string);
@@ -239,7 +250,7 @@ MaybeHandle<JSRegExp> JSRegExp::Initialize(Handle<JSRegExp> regexp,
         NewSyntaxError(MessageTemplate::kInvalidRegExpFlags, flags_string),
         JSRegExp);
   }
-  return Initialize(regexp, source, flags.value());
+  return Initialize(regexp, source, flags.value(), source_dialect);
 }
 
 namespace {
@@ -391,6 +402,7 @@ MaybeHandle<String> EscapeRegExpSource(Isolate* isolate,
 // static
 MaybeHandle<JSRegExp> JSRegExp::Initialize(Handle<JSRegExp> regexp,
                                            Handle<String> source, Flags flags,
+                                           SourceDialect source_dialect,
                                            uint32_t backtrack_limit) {
   Isolate* isolate = regexp->GetIsolate();
   Factory* factory = isolate->factory();
@@ -403,7 +415,7 @@ MaybeHandle<JSRegExp> JSRegExp::Initialize(Handle<JSRegExp> regexp,
   RETURN_ON_EXCEPTION(
       isolate,
       RegExp::Compile(isolate, regexp, source, JSRegExp::AsRegExpFlags(flags),
-                      backtrack_limit),
+                      source_dialect, backtrack_limit),
       JSRegExp);
 
   Handle<String> escaped_source;

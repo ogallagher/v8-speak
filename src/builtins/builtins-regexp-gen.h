@@ -144,10 +144,13 @@ class RegExpBuiltinsAssembler : public CodeStubAssembler {
   TNode<BoolT> FlagGetter(TNode<Context> context, TNode<Object> regexp,
                           JSRegExp::Flag flag, bool is_fastpath);
 
+  // |original| is the JSRegExp that |maybe_pattern| is the source of, whose
+  // source dialect the new pattern has, or undefined.
   TNode<Object> RegExpInitialize(const TNode<Context> context,
                                  const TNode<JSRegExp> regexp,
                                  const TNode<Object> maybe_pattern,
-                                 const TNode<Object> maybe_flags);
+                                 const TNode<Object> maybe_flags,
+                                 const TNode<Object> original);
 
   TNode<Number> AdvanceStringIndex(TNode<String> string, TNode<Number> index,
                                    TNode<BoolT> is_unicode, bool is_fastpath);

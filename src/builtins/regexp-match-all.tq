@@ -34,12 +34,13 @@ transitioning macro RegExpPrototypeMatchAllImpl(implicit context: Context)(
   typeswitch (receiver) {
     case (fastRegExp: FastJSRegExp): {
       const source = fastRegExp.source;
+      const original: JSRegExp = fastRegExp;
 
       // 4. Let C be ? SpeciesConstructor(R, %RegExp%).
       // 5. Let flags be ? ToString(? Get(R, "flags")).
       // 6. Let matcher be ? Construct(C, « R, flags »).
       const flags: String = FastFlagsGetter(fastRegExp);
-      matcher = RegExpCreate(nativeContext, source, flags);
+      matcher = RegExpCreateFrom(nativeContext, original, source, flags);
       const matcherRegExp = UnsafeCast<JSRegExp>(matcher);
       dcheck(IsFastRegExpPermissive(matcherRegExp));
 

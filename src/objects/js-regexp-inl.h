@@ -11,6 +11,7 @@
 #include "src/objects/objects-inl.h"  // Needed for write barriers
 #include "src/objects/smi.h"
 #include "src/objects/string.h"
+#include "src/parsing/source-dialect.h"
 
 // Has to be the last include (doesn't have include guards):
 #include "src/objects/object-macros.h"
@@ -95,6 +96,19 @@ void JSRegExp::set_capture_name_map(Handle<FixedArray> capture_name_map) {
   } else {
     SetDataAt(JSRegExp::kIrregexpCaptureNameMapIndex, *capture_name_map);
   }
+}
+
+SourceDialect JSRegExp::source_dialect() const {
+  if (!TypeSupportsCaptures(type_tag())) return SourceDialect::kJsEng;
+  return SourceDialectField::decode(
+      Smi::ToInt(DataAt(kIrregexpSourceDialectIndex)));
+}
+
+void JSRegExp::set_group_names_may_collide(bool may_collide) {
+  DCHECK(TypeSupportsCaptures(type_tag()));
+  int value = Smi::ToInt(DataAt(kIrregexpSourceDialectIndex));
+  SetDataAt(kIrregexpSourceDialectIndex,
+            Smi::FromInt(GroupNamesMayCollideField::update(value, may_collide)));
 }
 
 Object JSRegExp::DataAt(int index) const {

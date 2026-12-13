@@ -228,8 +228,9 @@ void CompilationCacheEval::Put(Handle<String> source,
                                       native_context, feedback_cell, position);
 }
 
-MaybeHandle<FixedArray> CompilationCacheRegExp::Lookup(Handle<String> source,
-                                                       JSRegExp::Flags flags) {
+MaybeHandle<FixedArray> CompilationCacheRegExp::Lookup(
+    Handle<String> source, JSRegExp::Flags flags,
+    SourceDialect source_dialect) {
   HandleScope scope(isolate());
   // Make sure not to leak the table into the surrounding handle
   // scope. Otherwise, we risk keeping old tables around even after
@@ -238,13 +239,13 @@ MaybeHandle<FixedArray> CompilationCacheRegExp::Lookup(Handle<String> source,
   int generation;
   for (generation = 0; generation < kGenerations; generation++) {
     Handle<CompilationCacheTable> table = GetTable(generation);
-    result = table->LookupRegExp(source, flags);
+    result = table->LookupRegExp(source, flags, source_dialect);
     if (result->IsFixedArray()) break;
   }
   if (result->IsFixedArray()) {
     Handle<FixedArray> data = Handle<FixedArray>::cast(result);
     if (generation != 0) {
-      Put(source, flags, data);
+      Put(source, flags, source_dialect, data);
     }
     isolate()->counters()->compilation_cache_hits()->Increment();
     return scope.CloseAndEscape(data);
@@ -255,11 +256,12 @@ MaybeHandle<FixedArray> CompilationCacheRegExp::Lookup(Handle<String> source,
 }
 
 void CompilationCacheRegExp::Put(Handle<String> source, JSRegExp::Flags flags,
+                                 SourceDialect source_dialect,
                                  Handle<FixedArray> data) {
   HandleScope scope(isolate());
   Handle<CompilationCacheTable> table = GetTable(0);
-  tables_[0] =
-      *CompilationCacheTable::PutRegExp(isolate(), table, source, flags, data);
+  tables_[0] = *CompilationCacheTable::PutRegExp(isolate(), table, source,
+                                                 flags, source_dialect, data);
 }
 
 void CompilationCache::Remove(Handle<SharedFunctionInfo> function_info) {
@@ -307,9 +309,10 @@ InfoCellPair CompilationCache::LookupEval(Handle<String> source,
   return result;
 }
 
-MaybeHandle<FixedArray> CompilationCache::LookupRegExp(Handle<String> source,
-                                                       JSRegExp::Flags flags) {
-  return reg_exp_.Lookup(source, flags);
+MaybeHandle<FixedArray> CompilationCache::LookupRegExp(
+    Handle<String> source, JSRegExp::Flags flags,
+    SourceDialect source_dialect) {
+  return reg_exp_.Lookup(source, flags, source_dialect);
 }
 
 void CompilationCache::PutScript(Handle<String> source,
@@ -346,8 +349,9 @@ void CompilationCache::PutEval(Handle<String> source,
 }
 
 void CompilationCache::PutRegExp(Handle<String> source, JSRegExp::Flags flags,
+                                 SourceDialect source_dialect,
                                  Handle<FixedArray> data) {
-  reg_exp_.Put(source, flags, data);
+  reg_exp_.Put(source, flags, source_dialect, data);
 }
 
 void CompilationCache::Clear() {

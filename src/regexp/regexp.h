@@ -20,6 +20,8 @@ class RegExpMatchInfo;
 class RegExpNode;
 class RegExpTree;
 
+enum class SourceDialect : uint8_t;
+
 enum class RegExpCompilationTarget : int { kBytecode, kNative };
 
 // TODO(jgruber): Do not expose in regexp.h.
@@ -87,7 +89,8 @@ class RegExp final : public AllStatic {
   // Returns false if compilation fails.
   V8_WARN_UNUSED_RESULT static MaybeHandle<Object> Compile(
       Isolate* isolate, Handle<JSRegExp> re, Handle<String> pattern,
-      RegExpFlags flags, uint32_t backtrack_limit);
+      RegExpFlags flags, SourceDialect source_dialect,
+      uint32_t backtrack_limit);
 
   // Ensures that a regexp is fully compiled and ready to be executed on a
   // subject string.  Returns true on success. Return false on failure, and
@@ -166,8 +169,13 @@ class RegExp final : public AllStatic {
 
   static bool IsUnmodifiedRegExp(Isolate* isolate, Handle<JSRegExp> regexp);
 
+  // Returns the capture name map of a regexp whose pattern was written in
+  // |source_dialect| code: its group names take their keys from the dialect's
+  // view (see SourceDialectGroupNameKey). Sets |*may_collide| to whether a key
+  // can collide on a groups object in some dialect.
   static Handle<FixedArray> CreateCaptureNameMap(
-      Isolate* isolate, ZoneVector<RegExpCapture*>* named_captures);
+      Isolate* isolate, ZoneVector<RegExpCapture*>* named_captures,
+      SourceDialect source_dialect, bool* may_collide);
 };
 
 // Uses a special global mode of irregexp-generated code to perform a global

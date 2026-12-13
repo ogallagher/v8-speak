@@ -23,7 +23,8 @@ bool ExperimentalRegExp::CanBeHandled(RegExpTree* tree, RegExpFlags flags,
 
 void ExperimentalRegExp::Initialize(Isolate* isolate, Handle<JSRegExp> re,
                                     Handle<String> source, RegExpFlags flags,
-                                    int capture_count) {
+                                    int capture_count,
+                                    SourceDialect source_dialect) {
   DCHECK(v8_flags.enable_experimental_regexp_engine);
   if (v8_flags.trace_experimental_regexp_engine) {
     StdoutStream{} << "Initializing experimental regexp " << *source
@@ -31,7 +32,8 @@ void ExperimentalRegExp::Initialize(Isolate* isolate, Handle<JSRegExp> re,
   }
 
   isolate->factory()->SetRegExpExperimentalData(
-      re, source, JSRegExp::AsJSRegExpFlags(flags), capture_count);
+      re, source, JSRegExp::AsJSRegExpFlags(flags), capture_count,
+      source_dialect);
 }
 
 bool ExperimentalRegExp::IsCompiled(Handle<JSRegExp> re, Isolate* isolate) {
@@ -61,6 +63,7 @@ namespace {
 struct CompilationResult {
   Handle<ByteArray> bytecode;
   Handle<FixedArray> capture_name_map;
+  bool group_names_may_collide;
 };
 
 // Compiles source pattern, but doesn't change the regexp object.
@@ -91,8 +94,9 @@ base::Optional<CompilationResult> CompileImpl(Isolate* isolate,
 
   CompilationResult result;
   result.bytecode = VectorToByteArray(isolate, bytecode.ToVector());
-  result.capture_name_map =
-      RegExp::CreateCaptureNameMap(isolate, parse_result.named_captures);
+  result.capture_name_map = RegExp::CreateCaptureNameMap(
+      isolate, parse_result.named_captures, regexp->source_dialect(),
+      &result.group_names_may_collide);
   return result;
 }
 
@@ -119,6 +123,7 @@ bool ExperimentalRegExp::Compile(Isolate* isolate, Handle<JSRegExp> re) {
 
   re->set_bytecode_and_trampoline(isolate, compilation_result->bytecode);
   re->set_capture_name_map(compilation_result->capture_name_map);
+  re->set_group_names_may_collide(compilation_result->group_names_may_collide);
 
   return true;
 }

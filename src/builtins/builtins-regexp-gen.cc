@@ -302,7 +302,7 @@ TNode<JSRegExpResult> RegExpBuiltinsAssembler::ConstructNewResultFromMatchInfo(
 
     TVARIABLE(IntPtrT, var_i, IntPtrZero());
 
-    Label inner_loop(this, &var_i);
+    Label inner_loop(this, &var_i), note_group_keys(this);
 
     Goto(&inner_loop);
     BIND(&inner_loop);
@@ -335,13 +335,28 @@ TNode<JSRegExpResult> RegExpBuiltinsAssembler::ConstructNewResultFromMatchInfo(
 
       var_i = i_plus_2;
       Branch(IntPtrGreaterThanOrEqual(var_i.value(), names_length),
-             &maybe_build_indices, &inner_loop);
+             &note_group_keys, &inner_loop);
 
       BIND(&add_dictionary_property_slow);
       // If the dictionary needs resizing, the above Add call will jump here
       // before making any changes. This shouldn't happen because we allocated
       // the dictionary with enough space above.
       Unreachable();
+    }
+
+    // The keys above are added without the checks of CreateDataProperty for
+    // keys that can collide between source dialects. A groups object that
+    // holds such keys is flagged, so that accesses to it are checked.
+    BIND(&note_group_keys);
+    {
+      const TNode<Smi> source_dialect_bits = CAST(LoadFixedArrayElement(
+          data, JSRegExp::kIrregexpSourceDialectIndex));
+      GotoIfNot(IsSetSmi(source_dialect_bits,
+                         JSRegExp::GroupNamesMayCollideField::kMask),
+                &maybe_build_indices);
+      GotoIfNot(IsJsEngOnlyProtectorCellInvalid(), &maybe_build_indices);
+      CallRuntime(Runtime::kSourceDialectNoteKeys, context, group_object);
+      Goto(&maybe_build_indices);
     }
   }
 
@@ -1109,7 +1124,8 @@ TNode<String> RegExpBuiltinsAssembler::FlagsGetter(TNode<Context> context,
 // Runtime Semantics: RegExpInitialize ( obj, pattern, flags )
 TNode<Object> RegExpBuiltinsAssembler::RegExpInitialize(
     const TNode<Context> context, const TNode<JSRegExp> regexp,
-    const TNode<Object> maybe_pattern, const TNode<Object> maybe_flags) {
+    const TNode<Object> maybe_pattern, const TNode<Object> maybe_flags,
+    const TNode<Object> original) {
   // Normalize pattern.
   const TNode<Object> pattern = Select<Object>(
       IsUndefined(maybe_pattern), [=] { return EmptyStringConstant(); },
@@ -1123,7 +1139,7 @@ TNode<Object> RegExpBuiltinsAssembler::RegExpInitialize(
   // Initialize.
 
   return CallRuntime(Runtime::kRegExpInitializeAndCompile, context, regexp,
-                     pattern, flags);
+                     pattern, flags, original);
 }
 
 // ES#sec-regexp-pattern-flags
@@ -1139,6 +1155,7 @@ TF_BUILTIN(RegExpConstructor, RegExpBuiltinsAssembler) {
   TVARIABLE(Object, var_flags, flags);
   TVARIABLE(Object, var_pattern, pattern);
   TVARIABLE(Object, var_new_target, new_target);
+  TVARIABLE(Object, var_original, UndefinedConstant());
 
   TNode<NativeContext> native_context = LoadNativeContext(context);
   TNode<JSFunction> regexp_function =
@@ -1178,6 +1195,7 @@ TF_BUILTIN(RegExpConstructor, RegExpBuiltinsAssembler) {
       TNode<Object> source =
           LoadObjectField(CAST(pattern), JSRegExp::kSourceOffset);
       var_pattern = source;
+      var_original = pattern;
 
       {
         Label inner_next(this);
@@ -1242,8 +1260,9 @@ TF_BUILTIN(RegExpConstructor, RegExpBuiltinsAssembler) {
     BIND(&next);
   }
 
-  const TNode<Object> result = RegExpInitialize(
-      context, var_regexp.value(), var_pattern.value(), var_flags.value());
+  const TNode<Object> result =
+      RegExpInitialize(context, var_regexp.value(), var_pattern.value(),
+                       var_flags.value(), var_original.value());
   Return(result);
 }
 
@@ -1261,6 +1280,7 @@ TF_BUILTIN(RegExpPrototypeCompile, RegExpBuiltinsAssembler) {
 
   TVARIABLE(Object, var_flags, maybe_flags);
   TVARIABLE(Object, var_pattern, maybe_pattern);
+  TVARIABLE(Object, var_original, UndefinedConstant());
 
   // Handle a JSRegExp pattern.
   {
@@ -1286,13 +1306,15 @@ TF_BUILTIN(RegExpPrototypeCompile, RegExpBuiltinsAssembler) {
 
     var_flags = new_flags;
     var_pattern = new_pattern;
+    var_original = pattern;
 
     Goto(&next);
     BIND(&next);
   }
 
-  const TNode<Object> result = RegExpInitialize(
-      context, receiver, var_pattern.value(), var_flags.value());
+  const TNode<Object> result =
+      RegExpInitialize(context, receiver, var_pattern.value(),
+                       var_flags.value(), var_original.value());
   Return(result);
 }
 

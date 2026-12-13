@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include "src/base/small-vector.h"
 #include "src/base/strings.h"
@@ -14,6 +16,7 @@
 #include "src/numbers/conversions-inl.h"
 #include "src/objects/js-array-inl.h"
 #include "src/objects/js-regexp-inl.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/regexp/regexp-utils.h"
 #include "src/regexp/regexp.h"
 #include "src/strings/string-builder-inl.h"
@@ -77,10 +80,12 @@ int LookupNamedCapture(const std::function<bool(String)>& name_matches,
 
 class CompiledReplacement {
  public:
-  // Return whether the replacement is simple.
-  bool Compile(Isolate* isolate, Handle<JSRegExp> regexp,
-               Handle<String> replacement, int capture_count,
-               int subject_length);
+  // Return whether the replacement is simple. Throws if a $<name> in the
+  // replacement collides between source dialects (see
+  // SourceDialectCheckGroupNameAccess).
+  Maybe<bool> Compile(Isolate* isolate, Handle<JSRegExp> regexp,
+                      Handle<String> replacement, int capture_count,
+                      int subject_length);
 
   // Use Apply only if Compile returned false.
   void Apply(ReplacementStringBuilder* builder, int match_from, int match_to,
@@ -149,10 +154,14 @@ class CompiledReplacement {
     int data;
   };
 
+  // $<name> reads the named capture group like groups[name] in
+  // |source_dialect|, the dialect of the code that passed the replacement.
+  // If |group_names| is not null, it receives the start and end of each name.
   template <typename Char>
-  bool ParseReplacementPattern(base::Vector<Char> characters,
-                               FixedArray capture_name_map, int capture_count,
-                               int subject_length) {
+  bool ParseReplacementPattern(
+      base::Vector<Char> characters, FixedArray capture_name_map,
+      int capture_count, int subject_length, SourceDialect source_dialect,
+      std::vector<std::pair<int, int>>* group_names) {
     // Equivalent to String::GetSubstitution, except that this method converts
     // the replacement string into an internal representation that avoids
     // repeated parsing when used repeatedly.
@@ -277,9 +286,14 @@ class CompiledReplacement {
 
             const int capture_index = LookupNamedCapture(
                 [=](String capture_name) {
-                  return capture_name.IsEqualTo(requested_name);
+                  return SourceDialectGroupNameIs(capture_name, source_dialect,
+                                                  requested_name);
                 },
                 capture_name_map);
+            if (group_names != nullptr) {
+              group_names->emplace_back(name_start_index,
+                                        closing_bracket_index);
+            }
 
             // If capture is undefined or does not exist, replace the text
             // through the following '>' with the empty string.
@@ -323,34 +337,62 @@ class CompiledReplacement {
   base::SmallVector<Handle<String>, kStaticVectorSlots> replacement_substrings_;
 };
 
-bool CompiledReplacement::Compile(Isolate* isolate, Handle<JSRegExp> regexp,
-                                  Handle<String> replacement, int capture_count,
-                                  int subject_length) {
+Maybe<bool> CompiledReplacement::Compile(Isolate* isolate,
+                                         Handle<JSRegExp> regexp,
+                                         Handle<String> replacement,
+                                         int capture_count,
+                                         int subject_length) {
+  Handle<FixedArray> capture_name_map;
+  SourceDialect source_dialect = SourceDialect::kJsEng;
+  // The names of $<name> references, to check for collisions between source
+  // dialects where the regexp has group names that can collide.
+  std::vector<std::pair<int, int>> group_names;
+  bool check_group_names = false;
+  if (capture_count > 0) {
+    DCHECK(JSRegExp::TypeSupportsCaptures(regexp->type_tag()));
+    Object maybe_capture_name_map = regexp->capture_name_map();
+    if (maybe_capture_name_map.IsFixedArray()) {
+      capture_name_map =
+          handle(FixedArray::cast(maybe_capture_name_map), isolate);
+      source_dialect = SourceDialectOfCaller(isolate);
+      check_group_names =
+          JSRegExp::GroupNamesMayCollideField::decode(Smi::ToInt(
+              FixedArray::cast(regexp->data())
+                  .get(JSRegExp::kIrregexpSourceDialectIndex)));
+    }
+  }
   {
     DisallowGarbageCollection no_gc;
     String::FlatContent content = replacement->GetFlatContent(no_gc);
     DCHECK(content.IsFlat());
 
-    FixedArray capture_name_map;
-    if (capture_count > 0) {
-      DCHECK(JSRegExp::TypeSupportsCaptures(regexp->type_tag()));
-      Object maybe_capture_name_map = regexp->capture_name_map();
-      if (maybe_capture_name_map.IsFixedArray()) {
-        capture_name_map = FixedArray::cast(maybe_capture_name_map);
-      }
-    }
+    FixedArray raw_capture_name_map;
+    if (!capture_name_map.is_null()) raw_capture_name_map = *capture_name_map;
+    std::vector<std::pair<int, int>>* group_names_out =
+        check_group_names ? &group_names : nullptr;
 
     bool simple;
     if (content.IsOneByte()) {
-      simple =
-          ParseReplacementPattern(content.ToOneByteVector(), capture_name_map,
-                                  capture_count, subject_length);
+      simple = ParseReplacementPattern(
+          content.ToOneByteVector(), raw_capture_name_map, capture_count,
+          subject_length, source_dialect, group_names_out);
     } else {
       DCHECK(content.IsTwoByte());
-      simple = ParseReplacementPattern(content.ToUC16Vector(), capture_name_map,
-                                       capture_count, subject_length);
+      simple = ParseReplacementPattern(
+          content.ToUC16Vector(), raw_capture_name_map, capture_count,
+          subject_length, source_dialect, group_names_out);
     }
-    if (simple) return true;
+    if (simple) return Just(true);
+  }
+  for (const std::pair<int, int>& name_range : group_names) {
+    Handle<String> name = isolate->factory()->NewSubString(
+        replacement, name_range.first, name_range.second);
+    bool may_collide;
+    Handle<String> key =
+        SourceDialectGroupNameKey(isolate, name, source_dialect, &may_collide);
+    MAYBE_RETURN(
+        SourceDialectCheckGroupNameAccess(isolate, capture_name_map, key),
+        Nothing<bool>());
   }
 
   // Find substrings of replacement string and create them as String objects.
@@ -371,7 +413,7 @@ bool CompiledReplacement::Compile(Isolate* isolate, Handle<JSRegExp> regexp,
       substring_index++;
     }
   }
-  return false;
+  return Just(false);
 }
 
 
@@ -636,8 +678,13 @@ V8_WARN_UNUSED_RESULT static Object StringReplaceGlobalRegExpWithString(
   }
 
   CompiledReplacement compiled_replacement;
-  const bool simple_replace = compiled_replacement.Compile(
-      isolate, regexp, replacement, capture_count, subject_length);
+  bool simple_replace;
+  if (!compiled_replacement
+           .Compile(isolate, regexp, replacement, capture_count,
+                    subject_length)
+           .To(&simple_replace)) {
+    return ReadOnlyRoots(isolate).exception();
+  }
 
   // Shortcut for simple non-regexp global replacements
   if (regexp->type_tag() == JSRegExp::ATOM && simple_replace) {
@@ -968,14 +1015,13 @@ RUNTIME_FUNCTION(
 RUNTIME_FUNCTION(Runtime_RegExpBuildIndices) {
   HandleScope scope(isolate);
   DCHECK_EQ(3, args.length());
+  Handle<JSRegExp> regexp = args.at<JSRegExp>(0);
   Handle<RegExpMatchInfo> match_info = args.at<RegExpMatchInfo>(1);
   Handle<Object> maybe_names = args.at(2);
-#ifdef DEBUG
-  Handle<JSRegExp> regexp = args.at<JSRegExp>(0);
   DCHECK(regexp->flags() & JSRegExp::kHasIndices);
-#endif
 
-  return *JSRegExpResultIndices::BuildIndices(isolate, match_info, maybe_names);
+  return *JSRegExpResultIndices::BuildIndices(isolate, regexp, match_info,
+                                              maybe_names);
 }
 
 namespace {
@@ -993,6 +1039,10 @@ class MatchInfoBackedMatch : public String::Match {
       has_named_captures_ = o.IsFixedArray();
       if (has_named_captures_) {
         capture_name_map_ = handle(FixedArray::cast(o), isolate);
+        group_names_may_collide_ =
+            JSRegExp::GroupNamesMayCollideField::decode(Smi::ToInt(
+                FixedArray::cast(regexp->data())
+                    .get(JSRegExp::kIrregexpSourceDialectIndex)));
       }
     } else {
       has_named_captures_ = false;
@@ -1030,8 +1080,18 @@ class MatchInfoBackedMatch : public String::Match {
   MaybeHandle<String> GetNamedCapture(Handle<String> name,
                                       CaptureState* state) override {
     DCHECK(has_named_captures_);
+    // $<name> reads the group like groups[name] in the dialect of the code
+    // that passed the replacement.
+    bool may_collide;
+    Handle<String> key = SourceDialectGroupNameKey(
+        isolate_, name, SourceDialectOfCaller(isolate_), &may_collide);
+    if (group_names_may_collide_) {
+      MAYBE_RETURN(
+          SourceDialectCheckGroupNameAccess(isolate_, capture_name_map_, key),
+          MaybeHandle<String>());
+    }
     const int capture_index = LookupNamedCapture(
-        [=](String capture_name) { return capture_name.Equals(*name); },
+        [=](String capture_name) { return capture_name.Equals(*key); },
         *capture_name_map_);
 
     if (capture_index == -1) {
@@ -1062,6 +1122,7 @@ class MatchInfoBackedMatch : public String::Match {
   Handle<RegExpMatchInfo> match_info_;
 
   bool has_named_captures_;
+  bool group_names_may_collide_ = false;
   Handle<FixedArray> capture_name_map_;
 };
 
@@ -1112,10 +1173,19 @@ class VectorBackedMatch : public String::Match {
                                       CaptureState* state) override {
     DCHECK(has_named_captures_);
 
+    // $<name> reads groups[name] in the dialect of the code that passed the
+    // replacement.
+    Handle<Object> key;
+    ASSIGN_RETURN_ON_EXCEPTION(
+        isolate_, key,
+        SourceDialectCheckedCallerKey(isolate_, groups_obj_, name,
+                                      SourceDialectAccess::kChain),
+        String);
     Handle<Object> capture_obj;
-    ASSIGN_RETURN_ON_EXCEPTION(isolate_, capture_obj,
-                               Object::GetProperty(isolate_, groups_obj_, name),
-                               String);
+    ASSIGN_RETURN_ON_EXCEPTION(
+        isolate_, capture_obj,
+        Object::GetProperty(isolate_, groups_obj_, Handle<Name>::cast(key)),
+        String);
     if (capture_obj->IsUndefined(isolate_)) {
       *state = UNMATCHED;
       return isolate_->factory()->empty_string();
@@ -1983,16 +2053,24 @@ RUNTIME_FUNCTION(Runtime_RegExpReplaceRT) {
 
 RUNTIME_FUNCTION(Runtime_RegExpInitializeAndCompile) {
   HandleScope scope(isolate);
-  DCHECK_EQ(3, args.length());
+  DCHECK_EQ(4, args.length());
   // TODO(pwong): To follow the spec more closely and simplify calling code,
   // this could handle the canonicalization of pattern and flags. See
   // https://tc39.github.io/ecma262/#sec-regexpinitialize
   Handle<JSRegExp> regexp = args.at<JSRegExp>(0);
   Handle<String> source = args.at<String>(1);
   Handle<String> flags = args.at<String>(2);
+  // A pattern taken from a regexp keeps the source dialect it was written in,
+  // which gives its named capture groups their keys. A pattern string is in
+  // the dialect of the code that passes it.
+  Handle<Object> original = args.at(3);
+  SourceDialect source_dialect =
+      original->IsJSRegExp()
+          ? Handle<JSRegExp>::cast(original)->source_dialect()
+          : SourceDialectOfCaller(isolate);
 
-  RETURN_FAILURE_ON_EXCEPTION(isolate,
-                              JSRegExp::Initialize(regexp, source, flags));
+  RETURN_FAILURE_ON_EXCEPTION(
+      isolate, JSRegExp::Initialize(regexp, source, flags, source_dialect));
 
   return *regexp;
 }

@@ -45,16 +45,23 @@ class JSRegExp : public TorqueGeneratedJSRegExp<JSRegExp, JSObject> {
   };
   DEFINE_TORQUE_GENERATED_JS_REG_EXP_FLAGS()
 
+  // |source_dialect| is the dialect whose view gives the names of named
+  // capture groups in |source| their keys, as for the keys of a
+  // null-prototype object literal: the dialect of the code that wrote the
+  // pattern.
   V8_EXPORT_PRIVATE static MaybeHandle<JSRegExp> New(
       Isolate* isolate, Handle<String> source, Flags flags,
+      SourceDialect source_dialect,
       uint32_t backtrack_limit = kNoBacktrackLimit);
 
   static MaybeHandle<JSRegExp> Initialize(
       Handle<JSRegExp> regexp, Handle<String> source, Flags flags,
+      SourceDialect source_dialect,
       uint32_t backtrack_limit = kNoBacktrackLimit);
   static MaybeHandle<JSRegExp> Initialize(Handle<JSRegExp> regexp,
                                           Handle<String> source,
-                                          Handle<String> flags_string);
+                                          Handle<String> flags_string,
+                                          SourceDialect source_dialect);
 
   DECL_ACCESSORS(last_index, Object)
 
@@ -81,6 +88,10 @@ class JSRegExp : public TorqueGeneratedJSRegExp<JSRegExp, JSObject> {
   inline Object capture_name_map();
   inline void set_capture_name_map(Handle<FixedArray> capture_name_map);
   uint32_t backtrack_limit() const;
+  // The source dialect of the pattern (see New). js-eng for atom regexps,
+  // which have no captures.
+  inline SourceDialect source_dialect() const;
+  inline void set_group_names_may_collide(bool may_collide);
 
   static constexpr Flag AsJSRegExpFlag(RegExpFlag f) {
     return static_cast<Flag>(f);
@@ -207,7 +218,17 @@ class JSRegExp : public TorqueGeneratedJSRegExp<JSRegExp, JSObject> {
   // above to save space.
   static constexpr int kIrregexpBacktrackLimit =
       kIrregexpTicksUntilTierUpIndex + 1;
-  static constexpr int kIrregexpDataSize = kIrregexpBacktrackLimit + 1;
+  // A Smi of SourceDialectField and GroupNamesMayCollideField: the source
+  // dialect whose view gives the names of named capture groups their keys (see
+  // RegExp::CreateCaptureNameMap), and whether a key in the capture name map
+  // can collide in some dialect, so that groups objects must be checked (see
+  // SourceDialectNoteKeys).
+  static constexpr int kIrregexpSourceDialectIndex =
+      kIrregexpBacktrackLimit + 1;
+  static constexpr int kIrregexpDataSize = kIrregexpSourceDialectIndex + 1;
+
+  using SourceDialectField = base::BitField<SourceDialect, 0, 4>;
+  using GroupNamesMayCollideField = SourceDialectField::Next<bool, 1>;
 
   // TODO(mbid,v8:10765): At the moment the EXPERIMENTAL data array conforms
   // to the format of an IRREGEXP data array, with most fields set to some
@@ -312,9 +333,11 @@ class JSRegExpResultIndices
     : public TorqueGeneratedJSRegExpResultIndices<JSRegExpResultIndices,
                                                   JSArray> {
  public:
+  // |regexp| is the regexp that matched, whose capture name map is
+  // |maybe_names|.
   static Handle<JSRegExpResultIndices> BuildIndices(
-      Isolate* isolate, Handle<RegExpMatchInfo> match_info,
-      Handle<Object> maybe_names);
+      Isolate* isolate, Handle<JSRegExp> regexp,
+      Handle<RegExpMatchInfo> match_info, Handle<Object> maybe_names);
 
   // Indices of in-object properties.
   static constexpr int kGroupsIndex = 0;

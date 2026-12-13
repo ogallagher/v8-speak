@@ -104,10 +104,11 @@ class CompilationCacheRegExp {
  public:
   CompilationCacheRegExp(Isolate* isolate) : isolate_(isolate) {}
 
-  MaybeHandle<FixedArray> Lookup(Handle<String> source, JSRegExp::Flags flags);
+  MaybeHandle<FixedArray> Lookup(Handle<String> source, JSRegExp::Flags flags,
+                                 SourceDialect source_dialect);
 
   void Put(Handle<String> source, JSRegExp::Flags flags,
-           Handle<FixedArray> data);
+           SourceDialect source_dialect, Handle<FixedArray> data);
 
   // The number of generations for the RegExp sub cache.
   static const int kGenerations = 2;
@@ -162,7 +163,8 @@ class V8_EXPORT_PRIVATE CompilationCache {
   // Returns the regexp data associated with the given regexp if it
   // is in cache, otherwise an empty handle.
   MaybeHandle<FixedArray> LookupRegExp(Handle<String> source,
-                                       JSRegExp::Flags flags);
+                                       JSRegExp::Flags flags,
+                                       SourceDialect source_dialect);
 
   // Associate the (source, kind) pair to the shared function
   // info. This may overwrite an existing mapping.
@@ -179,7 +181,7 @@ class V8_EXPORT_PRIVATE CompilationCache {
   // Associate the (source, flags) pair to the given regexp data.
   // This may overwrite an existing mapping.
   void PutRegExp(Handle<String> source, JSRegExp::Flags flags,
-                 Handle<FixedArray> data);
+                 SourceDialect source_dialect, Handle<FixedArray> data);
 
   // Clear the cache - also used to initialize the cache at startup.
   void Clear();
