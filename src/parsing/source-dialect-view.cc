@@ -308,6 +308,10 @@ bool IsEngineDefinedByKind(Isolate* isolate, Handle<JSReceiver> holder,
              name->Equals(*factory->groups_string()) ||
              name->Equals(*factory->indices_string());
     }
+    // A match's indices array.
+    if (map == native_context->regexp_result_indices_map()) {
+      return name->Equals(*factory->groups_string());
+    }
     // Template objects, which tagged templates receive.
     if (native_context->HasTemplateLiteralObject(JSArray::cast(*holder))) {
       return name->Equals(*factory->raw_string());
