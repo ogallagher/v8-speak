@@ -8,3 +8,5 @@ meta, PseudoKeywordName::kMeta
 de, PseudoKeywordName::kOf
 __proto__, PseudoKeywordName::kProto
 dest, PseudoKeywordName::kTarget
+usa asm, PseudoKeywordName::kUseAsm
+usa estricto, PseudoKeywordName::kUseStrict

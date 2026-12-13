@@ -25,9 +25,11 @@ enum class PseudoKeywordName : uint8_t {
   kOf,
   kProto,
   kTarget,
+  kUseAsm,
+  kUseStrict,
 };
 
-constexpr size_t kPseudoKeywordNameCount = 10;
+constexpr size_t kPseudoKeywordNameCount = 12;
 
 class JsEngPseudoKeywordNameMap {
  public:
@@ -53,6 +55,10 @@ class JsEngPseudoKeywordNameMap {
         return "__proto__";
       case PseudoKeywordName::kTarget:
         return "target";
+      case PseudoKeywordName::kUseAsm:
+        return "use asm";
+      case PseudoKeywordName::kUseStrict:
+        return "use strict";
     }
     UNREACHABLE();
   }
@@ -82,6 +88,10 @@ class JsSpaPseudoKeywordNameMap {
         return "__proto__";
       case PseudoKeywordName::kTarget:
         return "dest";
+      case PseudoKeywordName::kUseAsm:
+        return "usa asm";
+      case PseudoKeywordName::kUseStrict:
+        return "usa estricto";
     }
     UNREACHABLE();
   }

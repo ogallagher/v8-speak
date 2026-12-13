@@ -79,6 +79,8 @@ const kTemplatePseudoKeywordSpecs = Object.freeze({
   OF: Object.freeze({name: 'PseudoKeywordName::kOf'}),
   PROTO: Object.freeze({name: 'PseudoKeywordName::kProto'}),
   TARGET: Object.freeze({name: 'PseudoKeywordName::kTarget'}),
+  USE_ASM: Object.freeze({name: 'PseudoKeywordName::kUseAsm'}),
+  USE_STRICT: Object.freeze({name: 'PseudoKeywordName::kUseStrict'}),
 });
 
 function loadDialectEntries(dialect, fileMap, valuePattern) {
@@ -86,8 +88,11 @@ function loadDialectEntries(dialect, fileMap, valuePattern) {
   assertTrue(inputFile !== undefined, `Unknown test dialect: ${dialect}`);
   const entries = [];
   for (const line of read(inputFile).split('\n')) {
+    // Skip comments and gperf declarations. Directive spellings, such as
+    // "use strict", contain spaces.
+    if (/^[#%]/.test(line.trim())) continue;
     const match = line.trim().match(
-        new RegExp(`^([^,\\s]+),\\s*(${valuePattern})$`));
+        new RegExp(`^([^,]+),\\s*(${valuePattern})$`));
     if (match === null) continue;
     entries.push(Object.freeze({spelling: match[1], value: match[2]}));
   }
@@ -241,6 +246,8 @@ const _meta = '__META__';
 const _of = '__OF__';
 const _proto = '__PROTO__';
 const _target = '__TARGET__';
+const _use_asm = '__USE_ASM__';
+const _use_strict = '__USE_STRICT__';
 
 // A placeholder for the dialect spelling of a core identifier, by its
 // canonical name: `${_core('Array')}.${_core('from')}`.

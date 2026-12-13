@@ -56,7 +56,7 @@ The supported dialect names are defined in [src/parsing/source-dialect.h](src/pa
 Each dialect's words are listed in plain text files, one `word, token` entry per line:
 
 - [src/parsing/keywords/](src/parsing/keywords/): reserved words (`if`, `function`, ...).
-- [src/parsing/pseudokeywords/](src/parsing/pseudokeywords/): contextual identifiers the parser treats specially (`of`, `from`, `eval`, ...).
+- [src/parsing/pseudokeywords/](src/parsing/pseudokeywords/): contextual identifiers the parser treats specially (`of`, `from`, `eval`, ...), and the directives (`use strict`, `use asm`). A directive is a string in a directive prologue spelled exactly as listed, without escape sequences or line continuations; in other dialects, the js-eng spelling is an ordinary string. The asm.js validator reads only js-eng, so an asm.js module in another dialect runs as plain JavaScript.
 - [src/parsing/identifiers/](src/parsing/identifiers/): core identifiers, the names of builtin globals, properties and protocols (`parseInt`, `Array.from`, `toString`, `length`, `then`, ...), one `spelling, canonical` entry per line. See [Core identifiers](#core-identifiers).
 
 The generators in [tools/gen-keywords/](tools/gen-keywords/) turn those lists into the checked-in headers `src/parsing/keywords-*-gen.h`, `src/parsing/pseudokeywords-gen.h` and `src/parsing/identifiers-gen.h`. After editing a list, regenerate rather than editing the headers:

@@ -214,7 +214,7 @@ canonicalEvalArgs(1, 2);
     dialects: ['js-spa'],
     template: `
 ${_function} canonicalArgsParam(arguments) {
-  "use strict";
+  "${_use_strict}";
   ${_return} arguments;
 }
 canonicalArgsParam(3);
@@ -274,7 +274,7 @@ assertTemplateSyntaxErrorsForDialects([
     dialects: ['js-eng', 'js-spa'],
     template: `
 ${_function} argStrict(${_arguments}) {
-  "use strict";
+  "${_use_strict}";
   ${_return} ${_arguments};
 }
 `,
@@ -283,7 +283,7 @@ ${_function} argStrict(${_arguments}) {
     dialects: ['js-eng', 'js-spa'],
     template: `
 ${_function} evalStrict(${_eval}) {
-  "use strict";
+  "${_use_strict}";
   ${_return} ${_eval};
 }
 `,
@@ -307,7 +307,7 @@ ${_class} ArgsField {
     template: `
 ${_function} lazyStrictOuter() {
   ${_function} lazyStrictInner() {
-    "use strict";
+    "${_use_strict}";
     ${_arguments} = 1;
   }
 }
@@ -372,3 +372,134 @@ ${_class} DuplicateConstructors {
 `,
   },
 ]);
+
+// Directives are their dialect spellings.
+assertTemplateResultsForDialects([
+  {
+    expected: true,
+    template: `
+${_function} strictDirective() {
+  "${_use_strict}";
+  ${_return} ${_this} === ${_core('undefined')};
+}
+strictDirective();
+`,
+  },
+  {
+    expected: true,
+    template: `
+'${_use_strict}';
+(${_function} () {
+  ${_return} ${_this} === ${_core('undefined')};
+})();
+`,
+  },
+  {
+    expected: true,
+    template: `
+${_function} lazyStrictDirectiveOuter() {
+  ${_function} lazyStrictDirectiveInner() {
+    "${_use_strict}";
+    ${_return} ${_this};
+  }
+  ${_return} lazyStrictDirectiveInner() === ${_core('undefined')};
+}
+lazyStrictDirectiveOuter();
+`,
+  },
+  // A directive has no escape sequences or line continuations.
+  {
+    expected: false,
+    template: `
+${_function} continuedDirective() {
+  "${_use_strict}\\
+";
+  ${_return} ${_this} === ${_core('undefined')};
+}
+continuedDirective();
+`,
+  },
+  // The js-eng spelling is an ordinary string in other dialects.
+  {
+    expected: false,
+    dialects: ['js-spa'],
+    template: `
+${_function} canonicalDirective() {
+  "use strict";
+  ${_return} ${_this} === ${_core('undefined')};
+}
+canonicalDirective();
+`,
+  },
+  // The asm.js validator reads js-eng only; asm.js modules in other dialects
+  // run as plain JavaScript.
+  {
+    expected: 5,
+    template: `
+${_function} AsmModule() {
+  "${_use_asm}";
+  ${_function} f() {
+    ${_return} 5;
+  }
+  ${_return} {f: f};
+}
+AsmModule().f();
+`,
+  },
+]);
+
+assertTemplateSyntaxErrorsForDialects([
+  {
+    template: `
+'${_use_strict}';
+${_with} ({}) {}
+`,
+  },
+  {
+    template: `
+${_function} lazyStrictWithOuter() {
+  ${_function} lazyStrictWithInner() {
+    "${_use_strict}";
+    ${_with} ({}) {}
+  }
+}
+`,
+  },
+  {
+    template: `
+${_function} octalBeforeDirective() {
+  "\\01";
+  "${_use_strict}";
+}
+`,
+  },
+  {
+    template: `
+${_function} lazyOctalBeforeDirectiveOuter() {
+  ${_function} lazyOctalBeforeDirectiveInner() {
+    "\\01";
+    "${_use_strict}";
+  }
+}
+`,
+  },
+]);
+
+// The error for a strict directive in a function with non-simple parameters
+// names the directive as the dialect spells it.
+for (const dialect of kSpeakDialects) {
+  const spelling =
+      pseudoKeywordForName(dialect, 'PseudoKeywordName::kUseStrict');
+  const source = renderDialectSource(dialect, `
+${_function} nonSimpleParams(a = 1) {
+  "${_use_strict}";
+}
+`);
+  try {
+    evalWithDialect(dialect, source);
+    assertUnreachable();
+  } catch (e) {
+    assertInstanceof(e, SyntaxError);
+    assertTrue(e.message.includes(`'${spelling}'`), e.message);
+  }
+}

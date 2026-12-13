@@ -937,6 +937,18 @@ class ParserBase {
     return name;
   }
 
+  // Returns the next token, a string literal, internalized, or nullptr if it
+  // has escape sequences or line continuations, which a directive cannot have
+  // (e.g., "use \x73trict").
+  const AstRawString* NextDirectiveLiteral() const {
+    const AstRawString* literal = scanner()->NextSymbol(ast_value_factory());
+    // Source positions count UTF-16 code units, like the literal's length.
+    if (scanner()->peek_location().length() != literal->length() + 2) {
+      return nullptr;
+    }
+    return literal;
+  }
+
   // Returns whether |identifier| is the source dialect spelling of |name|.
   bool DialectNameEquals(const AstRawString* identifier,
                          PseudoKeywordName name) const {
@@ -5346,7 +5358,15 @@ void ParserBase<Impl>::ParseStatementList(StatementListT* body,
 
     Scanner::Location token_loc = scanner()->peek_location();
 
-    if (scanner()->NextLiteralExactlyEquals("use strict")) {
+    if (V8_UNLIKELY(scanner()->source_dialect() != SourceDialect::kJsEng)) {
+      // Directives are their source dialect spellings, like pseudokeywords;
+      // the js-eng spellings are ordinary strings.
+      const AstRawString* directive = NextDirectiveLiteral();
+      use_strict = DialectNameEquals(directive, PseudoKeywordName::kUseStrict);
+#if V8_ENABLE_WEBASSEMBLY
+      use_asm = DialectNameEquals(directive, PseudoKeywordName::kUseAsm);
+#endif  // V8_ENABLE_WEBASSEMBLY
+    } else if (scanner()->NextLiteralExactlyEquals("use strict")) {
       use_strict = true;
 #if V8_ENABLE_WEBASSEMBLY
     } else if (scanner()->NextLiteralExactlyEquals("use asm")) {
@@ -5368,9 +5388,10 @@ void ParserBase<Impl>::ParseStatementList(StatementListT* body,
         // TC39 deemed "use strict" directives to be an error when occurring
         // in the body of a function with non-simple parameter list, on
         // 29/7/2015. https://goo.gl/ueA7Ln
-        impl()->ReportMessageAt(token_loc,
-                                MessageTemplate::kIllegalLanguageModeDirective,
-                                "use strict");
+        impl()->ReportMessageAt(
+            token_loc, MessageTemplate::kIllegalLanguageModeDirective,
+            SourceDialectNameSpelling(scanner()->source_dialect(),
+                                      PseudoKeywordName::kUseStrict));
         return;
       }
 #if V8_ENABLE_WEBASSEMBLY
