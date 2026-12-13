@@ -10,7 +10,7 @@ Why not do the same for the JavaScript language itself also? _(Rhetorical questi
 
 v8-speak is a fork of [v8](https://v8.dev), Google's open source JavaScript engine, taken from `branch-heads/11.3` (chosen with `tools/probe_v8_sdk_versions.sh` for compatibility with older macOS SDK 13). It is developed separately and does not track or merge back into upstream v8.
 
-Upstream v8 material is external context only: the [v8.dev docs](https://v8.dev/docs) and inherited files (`docs/`, `OWNERS`, `CODE_OF_CONDUCT.md`, subdirectory READMEs, etc.) describe the inherited engine internals and build tooling. Upstream process (code review, commit format, bug tracker, owners, release schedule) does not apply to this repo. Issues and changes for this fork are tracked in the v8-speak GitHub repo (the `origin` remote below).
+Upstream v8 material is external context only: the [v8.dev docs](https://v8.dev/docs) and inherited files (`docs/`, subdirectory READMEs, etc.) describe the inherited engine internals and build tooling. Upstream process (code review, commit format, bug tracker, owners, release schedule) does not apply to this repo. Issues and changes for this fork are tracked in the v8-speak GitHub repo (the `origin` remote below).
 
 # Environment
 

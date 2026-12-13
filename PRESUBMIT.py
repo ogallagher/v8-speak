@@ -130,10 +130,6 @@ def _V8PresubmitChecks(input_api, output_api):
   if not GCMoleProcessor().RunOnFiles(
       input_api.AffectedFiles(include_deletes=False)):
     results.append(output_api.PresubmitError("GCMole pattern check failed"))
-  results.extend(input_api.canned_checks.CheckAuthorizedAuthor(
-      input_api, output_api, bot_allowlist=[
-        'v8-ci-autoroll-builder@chops-service-accounts.iam.gserviceaccount.com'
-      ]))
   return results
 
 
@@ -402,9 +398,6 @@ def _CommonChecks(input_api, output_api):
   # with the canned PanProjectChecks. Need to make sure that the checks all
   # pass on all existing files.
   checks = [
-    input_api.canned_checks.CheckOwnersFormat,
-    input_api.canned_checks.CheckOwners,
-    _CheckCommitMessageBugEntry,
     input_api.canned_checks.CheckPatchFormatted,
     _CheckGenderNeutralInLicenses,
     _V8PresubmitChecks,
@@ -418,43 +411,6 @@ def _CommonChecks(input_api, output_api):
   ]
 
   return sum([check(input_api, output_api) for check in checks], [])
-
-
-def _SkipTreeCheck(input_api, output_api):
-  """Check the env var whether we want to skip tree check.
-     Only skip if include/v8-version.h has been updated."""
-  src_version = 'include/v8-version.h'
-  if not input_api.AffectedSourceFiles(
-      lambda file: file.LocalPath() == src_version):
-    return False
-  return input_api.environ.get('PRESUBMIT_TREE_CHECK') == 'skip'
-
-
-def _CheckCommitMessageBugEntry(input_api, output_api):
-  """Check that bug entries are well-formed in commit message."""
-  bogus_bug_msg = (
-      'Bogus BUG entry: {}. Please specify the issue tracker prefix and the '
-      'issue number, separated by a colon, e.g. v8:123 or chromium:12345.')
-  results = []
-  for bug in (input_api.change.BUG or '').split(','):
-    bug = bug.strip()
-    if 'none'.startswith(bug.lower()):
-      continue
-    if ':' not in bug:
-      try:
-        if int(bug) > 100000:
-          # Rough indicator for current chromium bugs.
-          prefix_guess = 'chromium'
-        else:
-          prefix_guess = 'v8'
-        results.append(
-            'BUG entry requires issue tracker prefix, e.g. {}:{}'.format(
-                prefix_guess, bug))
-      except ValueError:
-        results.append(bogus_bug_msg.format(bug))
-    elif not re.match(r'\w+:\d+', bug):
-      results.append(bogus_bug_msg.format(bug))
-  return [output_api.PresubmitError(r) for r in results]
 
 
 def _CheckJSONFiles(input_api, output_api):
@@ -546,8 +502,4 @@ def CheckChangeOnCommit(input_api, output_api):
   results.extend(_CommonChecks(input_api, output_api))
   results.extend(input_api.canned_checks.CheckChangeHasDescription(
       input_api, output_api))
-  if not _SkipTreeCheck(input_api, output_api):
-    results.extend(input_api.canned_checks.CheckTreeIsOpen(
-        input_api, output_api,
-        json_url='http://v8-status.appspot.com/current?format=json'))
   return results
