@@ -1,4 +1,4 @@
-인수, PseudoKeywordName::kArguments
+인수들, PseudoKeywordName::kArguments
 별칭, PseudoKeywordName::kAs
 단언, PseudoKeywordName::kAssert
 생성자, PseudoKeywordName::kConstructor

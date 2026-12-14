@@ -23,7 +23,7 @@
 구현, Token::FUTURE_STRICT_RESERVED_WORD
 수입, Token::IMPORT
 속, Token::IN
-실체, Token::INSTANCEOF
+실체여부, Token::INSTANCEOF
 접점, Token::FUTURE_STRICT_RESERVED_WORD
 근변수, Token::LET
 새, Token::NEW
@@ -36,12 +36,12 @@
 설정, Token::SET
 정적, Token::STATIC
 상위, Token::SUPER
-선택, Token::SWITCH
+분기, Token::SWITCH
 자신, Token::THIS
 던지기, Token::THROW
 참, Token::TRUE_LITERAL
 시도, Token::TRY
-종류, Token::TYPEOF
+유형조회, Token::TYPEOF
 원변수, Token::VAR
 비우기, Token::VOID
 동안, Token::WHILE
