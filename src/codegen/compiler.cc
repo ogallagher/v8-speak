@@ -2345,11 +2345,11 @@ void BackgroundDeserializeTask::MergeWithExistingScript() {
 }
 
 MaybeHandle<SharedFunctionInfo> BackgroundDeserializeTask::Finish(
-    Isolate* isolate, Handle<String> source,
-    ScriptOriginOptions origin_options) {
+    Isolate* isolate, Handle<String> source, ScriptOriginOptions origin_options,
+    SourceDialect default_source_dialect) {
   return CodeSerializer::FinishOffThreadDeserialize(
       isolate, std::move(off_thread_data_), &cached_data_, source,
-      origin_options, &background_merge_task_);
+      origin_options, default_source_dialect, &background_merge_task_);
 }
 
 // ----------------------------------------------------------------------------
@@ -3383,8 +3383,10 @@ bool CanBackgroundCompile(const ScriptDetails& script_details,
                           NativesFlag natives) {
   // TODO(leszeks): Remove the module check once background compilation of
   // modules is supported.
+  // The stress thread's task can't take a dialect from |script_details|.
   return !script_details.origin_options.IsModule() && !extension &&
          script_details.repl_mode == REPLMode::kNo &&
+         !script_details.source_dialect.has_value() &&
          (compile_options == ScriptCompiler::kNoCompileOptions ||
           compile_options == ScriptCompiler::kProduceCompileHints) &&
          natives == NOT_NATIVES_CODE;
@@ -3524,8 +3526,9 @@ MaybeHandle<SharedFunctionInfo> GetSharedFunctionInfoForScriptImpl(
                    "V8.CompileDeserialize");
       if (deserialize_task) {
         // If there's a cache consume task, finish it.
-        maybe_result = deserialize_task->Finish(isolate, source,
-                                                script_details.origin_options);
+        maybe_result = deserialize_task->Finish(
+            isolate, source, script_details.origin_options,
+            SourceDialectOrDefault(script_details.source_dialect));
         // It is possible at this point that there is a Script object for this
         // script in the compilation cache (held in the variable maybe_script),
         // which does not match maybe_result->script(). This could happen any of
@@ -3547,6 +3550,7 @@ MaybeHandle<SharedFunctionInfo> GetSharedFunctionInfoForScriptImpl(
       } else {
         maybe_result = CodeSerializer::Deserialize(
             isolate, cached_data, source, script_details.origin_options,
+            SourceDialectOrDefault(script_details.source_dialect),
             maybe_script);
       }
 
@@ -3586,9 +3590,16 @@ MaybeHandle<SharedFunctionInfo> GetSharedFunctionInfoForScriptImpl(
               v8_flags.lazy);
 
       flags.set_is_eager(compile_options == ScriptCompiler::kEagerCompile);
+      if (natives == NOT_NATIVES_CODE &&
+          script_details.source_dialect.has_value()) {
+        flags.set_source_dialect(*script_details.source_dialect);
+      }
 
       if (Handle<Script> script; maybe_script.ToHandle(&script)) {
         flags.set_script_id(script->id());
+        DCHECK_IMPLIES(
+            natives == NOT_NATIVES_CODE && script->IsUserJavaScript(),
+            script->default_source_dialect() == flags.source_dialect());
       }
 
       maybe_result = CompileScriptOnMainThread(
@@ -3702,8 +3713,9 @@ MaybeHandle<JSFunction> Compiler::GetWrappedFunction(
     RCS_SCOPE(isolate, RuntimeCallCounterId::kCompileDeserialize);
     TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
                  "V8.CompileDeserialize");
-    maybe_result = CodeSerializer::Deserialize(isolate, cached_data, source,
-                                               script_details.origin_options);
+    maybe_result = CodeSerializer::Deserialize(
+        isolate, cached_data, source, script_details.origin_options,
+        SourceDialectOrDefault(script_details.source_dialect));
     if (maybe_result.is_null()) {
       // Deserializer failed. Fall through to compile.
       compile_timer.set_consuming_code_cache_failed();
@@ -3719,6 +3731,9 @@ MaybeHandle<JSFunction> Compiler::GetWrappedFunction(
         ScriptType::kClassic, v8_flags.lazy);
     flags.set_is_eval(true);  // Use an eval scope as declaration scope.
     flags.set_function_syntax_kind(FunctionSyntaxKind::kWrapped);
+    if (script_details.source_dialect.has_value()) {
+      flags.set_source_dialect(*script_details.source_dialect);
+    }
     // TODO(delphick): Remove this and instead make the wrapped and wrapper
     // functions fully non-lazy instead thus preventing source positions from
     // being omitted.

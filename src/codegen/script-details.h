@@ -6,12 +6,15 @@
 #define V8_CODEGEN_SCRIPT_DETAILS_H_
 
 #include "include/v8-script.h"
+#include "src/base/optional.h"
 #include "src/common/globals.h"
 #include "src/objects/fixed-array.h"
 #include "src/objects/objects.h"
 
 namespace v8 {
 namespace internal {
+
+enum class SourceDialect : uint8_t;
 
 struct ScriptDetails {
   ScriptDetails()
@@ -32,6 +35,9 @@ struct ScriptDetails {
   MaybeHandle<Object> host_defined_options;
   REPLMode repl_mode;
   const ScriptOriginOptions origin_options;
+  // The dialect of user JavaScript without a sourceDialect magic comment, in
+  // place of the --source-dialect flag. Unset uses the flag.
+  base::Optional<SourceDialect> source_dialect;
 };
 
 }  // namespace internal

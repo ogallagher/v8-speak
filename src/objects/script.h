@@ -23,6 +23,7 @@ namespace internal {
 
 class FunctionLiteral;
 class StructBodyDescriptor;
+enum class SourceDialect : uint8_t;
 
 namespace wasm {
 class NativeModule;
@@ -139,6 +140,14 @@ class Script : public TorqueGeneratedScript<Script, Struct> {
   // this through. Encoded in the 'flags' field.
   inline v8::ScriptOriginOptions origin_options();
   inline void set_origin_options(ScriptOriginOptions origin_options);
+
+  // [default_source_dialect]: the dialect the compile of this script used for
+  // source without a sourceDialect magic comment: --source-dialect, or the
+  // embedder's choice for this compile (ScriptOrigin). Compilation caches key
+  // on it. Encoded in the 'flags' field. The dialect the script is in is
+  // source_dialect().
+  inline SourceDialect default_source_dialect() const;
+  inline void set_default_source_dialect(SourceDialect value);
 
   DECL_ACCESSORS(compiled_lazy_function_positions, Object)
 

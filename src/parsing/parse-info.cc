@@ -288,6 +288,9 @@ Handle<Script> ParseInfo::CreateScript(
   }
   raw_script.set_origin_options(origin_options);
   raw_script.set_is_repl_mode(flags().is_repl_mode());
+  // The scanner may still switch dialects for a magic comment; the Script
+  // records the default it started from.
+  raw_script.set_default_source_dialect(flags().source_dialect());
 
   DCHECK_EQ(is_wrapped_as_function(), !maybe_wrapped_arguments.is_null());
   if (is_wrapped_as_function()) {

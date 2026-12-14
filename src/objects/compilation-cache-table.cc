@@ -7,6 +7,7 @@
 #include "src/codegen/script-details.h"
 #include "src/common/assert-scope.h"
 #include "src/objects/compilation-cache-table-inl.h"
+#include "src/parsing/source-dialect.h"
 
 namespace v8 {
 namespace internal {
@@ -262,6 +263,13 @@ Smi ScriptHash(String source, MaybeHandle<Object> maybe_name, int line_offset,
 bool ScriptCacheKey::MatchesOrigin(Script script) {
   DisallowGarbageCollection no_gc;
 
+  // Was user JavaScript compiled with the same default dialect? It decides
+  // how source without a sourceDialect magic comment parses.
+  if (script.IsUserJavaScript() &&
+      default_source_dialect_ != script.default_source_dialect()) {
+    return false;
+  }
+
   // If the script name isn't set, the boilerplate script should have
   // an undefined name to have the same origin.
   Handle<Object> name;
@@ -308,15 +316,17 @@ bool ScriptCacheKey::MatchesOrigin(Script script) {
 ScriptCacheKey::ScriptCacheKey(Handle<String> source,
                                const ScriptDetails* script_details,
                                Isolate* isolate)
-    : ScriptCacheKey(source, script_details->name_obj,
-                     script_details->line_offset, script_details->column_offset,
-                     script_details->origin_options,
-                     script_details->host_defined_options, isolate) {}
+    : ScriptCacheKey(
+          source, script_details->name_obj, script_details->line_offset,
+          script_details->column_offset, script_details->origin_options,
+          script_details->host_defined_options,
+          SourceDialectOrDefault(script_details->source_dialect), isolate) {}
 
 ScriptCacheKey::ScriptCacheKey(Handle<String> source, MaybeHandle<Object> name,
                                int line_offset, int column_offset,
                                v8::ScriptOriginOptions origin_options,
                                MaybeHandle<Object> host_defined_options,
+                               SourceDialect default_source_dialect,
                                Isolate* isolate)
     : HashTableKey(static_cast<uint32_t>(ScriptHash(*source, name, line_offset,
                                                     column_offset,
@@ -328,6 +338,7 @@ ScriptCacheKey::ScriptCacheKey(Handle<String> source, MaybeHandle<Object> name,
       column_offset_(column_offset),
       origin_options_(origin_options),
       host_defined_options_(host_defined_options),
+      default_source_dialect_(default_source_dialect),
       isolate_(isolate) {
   DCHECK(Smi::IsValid(static_cast<int>(Hash())));
 }
@@ -488,7 +499,8 @@ Handle<CompilationCacheTable> CompilationCacheTable::PutScript(
                                           isolate);
   ScriptCacheKey key(src, script_name, script->line_offset(),
                      script->column_offset(), script->origin_options(),
-                     host_defined_options, isolate);
+                     host_defined_options, script->default_source_dialect(),
+                     isolate);
   Handle<Object> k = key.AsHandle(isolate, value);
 
   // Check whether there is already a matching entry. If so, we must overwrite

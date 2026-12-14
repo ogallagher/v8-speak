@@ -653,7 +653,8 @@ class V8_EXPORT_PRIVATE BackgroundDeserializeTask {
 
   MaybeHandle<SharedFunctionInfo> Finish(Isolate* isolate,
                                          Handle<String> source,
-                                         ScriptOriginOptions origin_options);
+                                         ScriptOriginOptions origin_options,
+                                         SourceDialect default_source_dialect);
 
   bool rejected() const { return cached_data_.rejected(); }
 

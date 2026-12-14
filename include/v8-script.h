@@ -437,6 +437,7 @@ class V8_EXPORT ScriptCompiler {
     ScriptOriginOptions resource_options;
     Local<Value> source_map_url;
     Local<Data> host_defined_options;
+    Local<String> default_source_dialect;
 
     // Cached data from previous compilation (if a kConsume*Cache flag is
     // set), or hold newly generated cache data (kProduce*Cache flags) are
@@ -781,6 +782,7 @@ ScriptCompiler::Source::Source(Local<String> string, const ScriptOrigin& origin,
       resource_options(origin.Options()),
       source_map_url(origin.SourceMapUrl()),
       host_defined_options(origin.GetHostDefinedOptions()),
+      default_source_dialect(origin.DefaultSourceDialect()),
       cached_data(data),
       consume_cache_task(consume_cache_task) {}
 
@@ -800,6 +802,7 @@ ScriptCompiler::Source::Source(Local<String> string, const ScriptOrigin& origin,
       resource_options(origin.Options()),
       source_map_url(origin.SourceMapUrl()),
       host_defined_options(origin.GetHostDefinedOptions()),
+      default_source_dialect(origin.DefaultSourceDialect()),
       compile_hint_callback(callback),
       compile_hint_callback_data(callback_data) {}
 

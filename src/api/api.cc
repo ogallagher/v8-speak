@@ -109,6 +109,7 @@
 #include "src/parsing/pending-compilation-error-handler.h"
 #include "src/parsing/scanner-character-streams.h"
 #include "src/parsing/source-dialect-view.h"
+#include "src/parsing/source-dialect.h"
 #include "src/profiler/cpu-profiler.h"
 #include "src/profiler/heap-profiler.h"
 #include "src/profiler/heap-snapshot-generator-inl.h"
@@ -195,7 +196,9 @@ static ScriptOrigin GetScriptOriginForScript(i::Isolate* i_isolate,
       script->line_offset(), script->column_offset(),
       options.IsSharedCrossOrigin(), script->id(),
       Utils::ToLocal(source_map_url), options.IsOpaque(), is_wasm,
-      options.IsModule(), Utils::ToLocal(host_defined_options));
+      options.IsModule(), Utils::ToLocal(host_defined_options),
+      Utils::ToLocal(i_isolate->factory()->InternalizeUtf8String(
+          i::SourceDialectName(script->default_source_dialect()))));
   return origin;
 }
 
@@ -2663,10 +2666,30 @@ Module::GetStalledTopLevelAwaitMessage(Isolate* isolate) {
 
 namespace {
 
+// Returns the dialect that |name| names, by the name the sourceDialect magic
+// comment uses. Any other name is an API error.
+i::SourceDialect SourceDialectFromName(i::Isolate* i_isolate,
+                                       Local<String> name) {
+  i::Handle<i::String> name_string =
+      i::String::Flatten(i_isolate, Utils::OpenHandle(*name));
+  int length = 0;
+  std::unique_ptr<char[]> chars =
+      name_string->ToCString(i::ALLOW_NULLS, i::FAST_STRING_TRAVERSAL, &length);
+  i::SourceDialect source_dialect = i::SourceDialect::kJsEng;
+  Utils::ApiCheck(
+      i::TryParseSourceDialect(
+          base::Vector<const uint8_t>(
+              reinterpret_cast<const uint8_t*>(chars.get()), length),
+          &source_dialect),
+      "v8::ScriptOrigin", "Unknown default source dialect");
+  return source_dialect;
+}
+
 i::ScriptDetails GetScriptDetails(
     i::Isolate* i_isolate, Local<Value> resource_name, int resource_line_offset,
     int resource_column_offset, Local<Value> source_map_url,
-    Local<Data> host_defined_options, ScriptOriginOptions origin_options) {
+    Local<Data> host_defined_options, ScriptOriginOptions origin_options,
+    Local<String> default_source_dialect) {
   i::ScriptDetails script_details(Utils::OpenHandle(*(resource_name), true),
                                   origin_options);
   script_details.line_offset = resource_line_offset;
@@ -2677,6 +2700,10 @@ i::ScriptDetails GetScriptDetails(
           : Utils::OpenHandle(*(host_defined_options));
   if (!source_map_url.IsEmpty()) {
     script_details.source_map_url = Utils::OpenHandle(*(source_map_url));
+  }
+  if (!default_source_dialect.IsEmpty()) {
+    script_details.source_dialect =
+        SourceDialectFromName(i_isolate, default_source_dialect);
   }
   return script_details;
 }
@@ -2699,7 +2726,8 @@ MaybeLocal<UnboundScript> ScriptCompiler::CompileUnboundInternal(
   i::ScriptDetails script_details = GetScriptDetails(
       i_isolate, source->resource_name, source->resource_line_offset,
       source->resource_column_offset, source->source_map_url,
-      source->host_defined_options, source->resource_options);
+      source->host_defined_options, source->resource_options,
+      source->default_source_dialect);
 
   i::MaybeHandle<i::SharedFunctionInfo> maybe_function_info;
   if (options == kConsumeCodeCache) {
@@ -2861,7 +2889,8 @@ MaybeLocal<Function> ScriptCompiler::CompileFunctionInternal(
     i::ScriptDetails script_details = GetScriptDetails(
         i_isolate, source->resource_name, source->resource_line_offset,
         source->resource_column_offset, source->source_map_url,
-        source->host_defined_options, source->resource_options);
+        source->host_defined_options, source->resource_options,
+        source->default_source_dialect);
 
     std::unique_ptr<i::AlignedCachedData> cached_data;
     if (options == kConsumeCodeCache) {
@@ -2942,7 +2971,8 @@ void ScriptCompiler::ConsumeCodeCacheTask::SourceTextAvailable(
   i::ScriptDetails script_details =
       GetScriptDetails(i_isolate, origin.ResourceName(), origin.LineOffset(),
                        origin.ColumnOffset(), origin.SourceMapUrl(),
-                       origin.GetHostDefinedOptions(), origin.Options());
+                       origin.GetHostDefinedOptions(), origin.Options(),
+                       origin.DefaultSourceDialect());
   impl_->SourceTextAvailable(i_isolate, str, script_details);
 }
 
@@ -2979,8 +3009,16 @@ i::MaybeHandle<i::SharedFunctionInfo> CompileStreamedSource(
   i::ScriptDetails script_details =
       GetScriptDetails(i_isolate, origin.ResourceName(), origin.LineOffset(),
                        origin.ColumnOffset(), origin.SourceMapUrl(),
-                       origin.GetHostDefinedOptions(), origin.Options());
+                       origin.GetHostDefinedOptions(), origin.Options(),
+                       origin.DefaultSourceDialect());
   i::ScriptStreamingData* data = v8_source->impl();
+  // The stream was parsed in the --source-dialect default, since StartStreaming
+  // takes no ScriptOrigin.
+  Utils::ApiCheck(!script_details.source_dialect.has_value() ||
+                      *script_details.source_dialect ==
+                          data->task->flags().source_dialect(),
+                  "v8::ScriptCompiler::Compile",
+                  "A streamed script takes only the --source-dialect default");
   return i::Compiler::GetSharedFunctionInfoForStreamedScript(
       i_isolate, str, script_details, data);
 }

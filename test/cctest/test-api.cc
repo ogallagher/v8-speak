@@ -17434,6 +17434,121 @@ THREADED_TEST(ScriptOrigin) {
             ->IsSymbol());
 }
 
+namespace {
+
+// Compiles and runs |source| with |default_source_dialect| (or none) in its
+// ScriptOrigin, named |name| (or unnamed).
+v8::Local<v8::Value> CompileRunWithDefaultSourceDialect(
+    v8::Local<v8::Context> context, const char* source,
+    const char* default_source_dialect, const char* name = "dialect.js") {
+  v8::Isolate* isolate = context->GetIsolate();
+  v8::ScriptOrigin origin(isolate,
+                          name != nullptr ? v8::Local<v8::Value>(v8_str(name))
+                                          : v8::Local<v8::Value>(),
+                          0, 0, false, -1, v8::Local<v8::Value>(), false, false,
+                          false, v8::Local<v8::Data>(),
+                          default_source_dialect != nullptr
+                              ? v8_str(default_source_dialect)
+                              : v8::Local<v8::String>());
+  v8::ScriptCompiler::Source script_source(v8_str(source), origin);
+  return v8::ScriptCompiler::Compile(context, &script_source)
+      .ToLocalChecked()
+      ->Run(context)
+      .ToLocalChecked();
+}
+
+bool IsEngString(v8::Isolate* isolate, v8::Local<v8::Value> value) {
+  return value->IsString() &&
+         strcmp("eng", *v8::String::Utf8Value(isolate, value)) == 0;
+}
+
+}  // namespace
+
+// The ScriptOrigin's default source dialect takes the place of
+// --source-dialect for one compile. js-spa spells true as cierto, which js-eng
+// reads as a global.
+TEST(ScriptOriginDefaultSourceDialect) {
+  LocalContext env;
+  v8::Isolate* isolate = env->GetIsolate();
+  v8::HandleScope scope(isolate);
+  v8::Local<v8::Context> context = env.local();
+  CompileRun("var cierto = 'eng';");
+
+  // The same source and origin compiled in each dialect, so the compilation
+  // cache must keep them apart.
+  for (const char* name : {"dialect.js", static_cast<const char*>(nullptr)}) {
+    CHECK(CompileRunWithDefaultSourceDialect(context, "cierto", "js-spa", name)
+              ->IsTrue());
+    CHECK(IsEngString(isolate, CompileRunWithDefaultSourceDialect(
+                                   context, "cierto", "js-eng", name)));
+    CHECK(IsEngString(isolate, CompileRunWithDefaultSourceDialect(
+                                   context, "cierto", nullptr, name)));
+    CHECK(CompileRunWithDefaultSourceDialect(context, "cierto", "js-spa", name)
+              ->IsTrue());
+  }
+
+  // A magic comment takes precedence.
+  CHECK(CompileRunWithDefaultSourceDialect(
+            context, "//# sourceDialect=js-spa\ncierto", "js-eng")
+            ->IsTrue());
+  CHECK(IsEngString(
+      isolate, CompileRunWithDefaultSourceDialect(
+                   context, "//# sourceDialect=js-eng\ncierto", "js-spa")));
+
+  // eval inherits the dialect of the script that calls it.
+  CHECK(CompileRunWithDefaultSourceDialect(context, "eval('cierto')", "js-spa")
+            ->IsTrue());
+
+  // The origin of a function reports the default its script compiled with.
+  CompileRunWithDefaultSourceDialect(context, "función f() {}", "js-spa",
+                                     "dialect-f.js");
+  v8::Local<v8::Function> f = v8::Local<v8::Function>::Cast(
+      env->Global()->Get(context, v8_str("f")).ToLocalChecked());
+  CHECK_EQ(0,
+           strcmp("js-spa",
+                  *v8::String::Utf8Value(
+                      isolate, f->GetScriptOrigin().DefaultSourceDialect())));
+}
+
+// An embedder running with another --source-dialect, such as node-speak,
+// compiles its own js-eng code with a js-eng default in the ScriptOrigin.
+TEST(ScriptOriginDefaultSourceDialectOverridesFlag) {
+  i::FlagScope<const char*> source_dialect_scope(&i::v8_flags.source_dialect,
+                                                 "js-spa");
+  LocalContext env;
+  v8::Isolate* isolate = env->GetIsolate();
+  v8::HandleScope scope(isolate);
+  v8::Local<v8::Context> context = env.local();
+  CompileRunWithDefaultSourceDialect(context, "var cierto = 'eng';", "js-eng");
+
+  CHECK(CompileRun("cierto")->IsTrue());
+  CHECK(IsEngString(isolate, CompileRunWithDefaultSourceDialect(
+                                 context, "cierto", "js-eng")));
+  CHECK(
+      CompileRunWithDefaultSourceDialect(context, "cierto", nullptr)->IsTrue());
+
+  // node's builtin loader compiles through CompileFunction.
+  v8::ScriptOrigin eng_origin(isolate, v8_str("builtin.js"), 0, 0, false, -1,
+                              v8::Local<v8::Value>(), false, false, false,
+                              v8::Local<v8::Data>(), v8_str("js-eng"));
+  v8::ScriptCompiler::Source eng_source(
+      v8_str("return typeof cierto === 'string' ? eval('cierto') : null;"),
+      eng_origin);
+  v8::Local<v8::Function> eng_function =
+      v8::ScriptCompiler::CompileFunction(context, &eng_source)
+          .ToLocalChecked();
+  CHECK(IsEngString(isolate,
+                    eng_function->Call(context, context->Global(), 0, nullptr)
+                        .ToLocalChecked()));
+
+  v8::ScriptCompiler::Source spa_source(v8_str("devuelve cierto;"));
+  v8::Local<v8::Function> spa_function =
+      v8::ScriptCompiler::CompileFunction(context, &spa_source)
+          .ToLocalChecked();
+  CHECK(spa_function->Call(context, context->Global(), 0, nullptr)
+            .ToLocalChecked()
+            ->IsTrue());
+}
 
 THREADED_TEST(FunctionGetInferredName) {
   LocalContext env;

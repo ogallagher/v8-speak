@@ -2703,6 +2703,105 @@ TEST(CodeSerializerFlagChange) {
   isolate2->Dispose();
 }
 
+namespace {
+
+v8::ScriptOrigin OriginWithDefaultSourceDialect(
+    v8::Isolate* isolate, const char* default_source_dialect) {
+  return v8::ScriptOrigin(
+      isolate, v8_str("test"), 0, 0, false, -1, v8::Local<v8::Value>(), false,
+      false, false, v8::Local<v8::Data>(),
+      default_source_dialect != nullptr ? v8_str(default_source_dialect)
+                                        : v8::Local<v8::String>());
+}
+
+// Compiles |js_source| with |default_source_dialect| in a new isolate, and
+// returns its code cache.
+v8::ScriptCompiler::CachedData* ProduceCacheWithDefaultSourceDialect(
+    const char* js_source, const char* default_source_dialect) {
+  v8::ScriptCompiler::CachedData* cache;
+  v8::Isolate::CreateParams create_params;
+  create_params.array_buffer_allocator = CcTest::array_buffer_allocator();
+  v8::Isolate* isolate = v8::Isolate::New(create_params);
+  {
+    v8::Isolate::Scope iscope(isolate);
+    v8::HandleScope scope(isolate);
+    v8::Local<v8::Context> context = v8::Context::New(isolate);
+    v8::Context::Scope context_scope(context);
+    v8::ScriptCompiler::Source source(
+        v8_str(js_source),
+        OriginWithDefaultSourceDialect(isolate, default_source_dialect));
+    v8::Local<v8::UnboundScript> script =
+        v8::ScriptCompiler::CompileUnboundScript(isolate, &source)
+            .ToLocalChecked();
+    cache = v8::ScriptCompiler::CreateCodeCache(script);
+  }
+  isolate->Dispose();
+  return cache;
+}
+
+// Consumes a copy of |cache| for |js_source| with |default_source_dialect| in
+// a new isolate. Returns whether the cache was rejected; when it was accepted,
+// checks that the script ran in js-spa.
+bool ConsumeCacheWithDefaultSourceDialect(const char* js_source,
+                                          v8::ScriptCompiler::CachedData* cache,
+                                          const char* default_source_dialect) {
+  bool rejected;
+  v8::Isolate::CreateParams create_params;
+  create_params.array_buffer_allocator = CcTest::array_buffer_allocator();
+  v8::Isolate* isolate = v8::Isolate::New(create_params);
+  {
+    v8::Isolate::Scope iscope(isolate);
+    v8::HandleScope scope(isolate);
+    v8::Local<v8::Context> context = v8::Context::New(isolate);
+    v8::Context::Scope context_scope(context);
+    auto* cache_copy =
+        new v8::ScriptCompiler::CachedData(cache->data, cache->length);
+    v8::ScriptCompiler::Source source(
+        v8_str(js_source),
+        OriginWithDefaultSourceDialect(isolate, default_source_dialect),
+        cache_copy);
+    v8::Local<v8::UnboundScript> script =
+        v8::ScriptCompiler::CompileUnboundScript(
+            isolate, &source, v8::ScriptCompiler::kConsumeCodeCache)
+            .ToLocalChecked();
+    rejected = cache_copy->rejected;
+    if (!rejected) {
+      CHECK(script->BindToCurrentContext()
+                ->Run(context)
+                .ToLocalChecked()
+                ->IsTrue());
+    }
+  }
+  isolate->Dispose();
+  return rejected;
+}
+
+}  // namespace
+
+// A code cache holds the default source dialect it was compiled with, since
+// source without a sourceDialect magic comment parses by it. js-spa spells
+// true as cierto.
+TEST(CodeSerializerDefaultSourceDialect) {
+  const char* js_source = "cierto";
+  v8::ScriptCompiler::CachedData* spa_cache =
+      ProduceCacheWithDefaultSourceDialect(js_source, "js-spa");
+  CHECK(!ConsumeCacheWithDefaultSourceDialect(js_source, spa_cache, "js-spa"));
+  CHECK(ConsumeCacheWithDefaultSourceDialect(js_source, spa_cache, "js-eng"));
+  CHECK(ConsumeCacheWithDefaultSourceDialect(js_source, spa_cache, nullptr));
+  delete spa_cache;
+
+  // Without an origin dialect, the cache has the --source-dialect default.
+  // Both dialects compile this source; only js-eng makes it true.
+  const char* eng_source = "this.cierto = !0, cierto";
+  v8::ScriptCompiler::CachedData* default_cache =
+      ProduceCacheWithDefaultSourceDialect(eng_source, nullptr);
+  CHECK(!ConsumeCacheWithDefaultSourceDialect(eng_source, default_cache,
+                                              "js-eng"));
+  CHECK(ConsumeCacheWithDefaultSourceDialect(eng_source, default_cache,
+                                             "js-spa"));
+  delete default_cache;
+}
+
 TEST(CodeSerializerBitFlip) {
   i::v8_flags.verify_snapshot_checksum = true;
   const char* js_source = "function f() { return 'abc'; }; f() + 'def'";

@@ -10,6 +10,7 @@
 #include "src/objects/shared-function-info.h"
 #include "src/objects/smi-inl.h"
 #include "src/objects/string-inl.h"
+#include "src/parsing/source-dialect.h"
 
 // Has to be the last include (doesn't have include guards):
 #include "src/objects/object-macros.h"
@@ -147,6 +148,16 @@ ScriptOriginOptions Script::origin_options() {
 void Script::set_origin_options(ScriptOriginOptions origin_options) {
   DCHECK(!(origin_options.Flags() & ~((1 << OriginOptionsBits::kSize) - 1)));
   set_flags(OriginOptionsBits::update(flags(), origin_options.Flags()));
+}
+
+SourceDialect Script::default_source_dialect() const {
+  return static_cast<SourceDialect>(DefaultSourceDialectBits::decode(flags()));
+}
+
+void Script::set_default_source_dialect(SourceDialect value) {
+  static_assert(std::size(kSourceDialects) <=
+                (1 << DefaultSourceDialectBits::kSize));
+  set_flags(DefaultSourceDialectBits::update(flags(), static_cast<int>(value)));
 }
 
 bool Script::HasValidSource() {

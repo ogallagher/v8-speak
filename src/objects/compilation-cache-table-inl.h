@@ -67,7 +67,8 @@ class ScriptCacheKey : public HashTableKey {
   ScriptCacheKey(Handle<String> source, MaybeHandle<Object> name,
                  int line_offset, int column_offset,
                  v8::ScriptOriginOptions origin_options,
-                 MaybeHandle<Object> host_defined_options, Isolate* isolate);
+                 MaybeHandle<Object> host_defined_options,
+                 SourceDialect default_source_dialect, Isolate* isolate);
 
   bool IsMatch(Object other) override;
   bool MatchesOrigin(Script script);
@@ -98,6 +99,8 @@ class ScriptCacheKey : public HashTableKey {
   int column_offset_;
   v8::ScriptOriginOptions origin_options_;
   MaybeHandle<Object> host_defined_options_;
+  // Matches the default_source_dialect() of user JavaScript scripts.
+  SourceDialect default_source_dialect_;
   Isolate* isolate_;
 };
 

@@ -14,6 +14,7 @@ namespace internal {
 
 class PersistentHandles;
 class BackgroundMergeTask;
+enum class SourceDialect : uint8_t;
 
 class V8_EXPORT_PRIVATE AlignedCachedData {
  public:
@@ -85,7 +86,7 @@ class CodeSerializer : public Serializer {
 
   V8_WARN_UNUSED_RESULT static MaybeHandle<SharedFunctionInfo> Deserialize(
       Isolate* isolate, AlignedCachedData* cached_data, Handle<String> source,
-      ScriptOriginOptions origin_options,
+      ScriptOriginOptions origin_options, SourceDialect default_source_dialect,
       MaybeHandle<Script> maybe_cached_script = {});
 
   V8_WARN_UNUSED_RESULT static OffThreadDeserializeData
@@ -96,7 +97,7 @@ class CodeSerializer : public Serializer {
   FinishOffThreadDeserialize(
       Isolate* isolate, OffThreadDeserializeData&& data,
       AlignedCachedData* cached_data, Handle<String> source,
-      ScriptOriginOptions origin_options,
+      ScriptOriginOptions origin_options, SourceDialect default_source_dialect,
       BackgroundMergeTask* background_merge_task = nullptr);
 
   uint32_t source_hash() const { return source_hash_; }
@@ -159,8 +160,11 @@ class SerializedCodeData : public SerializedData {
 
   base::Vector<const byte> Payload() const;
 
+  // Also covers |default_source_dialect|, the Script's
+  // default_source_dialect(), since it decides how the source parses.
   static uint32_t SourceHash(Handle<String> source,
-                             ScriptOriginOptions origin_options);
+                             ScriptOriginOptions origin_options,
+                             SourceDialect default_source_dialect);
 
  private:
   explicit SerializedCodeData(AlignedCachedData* data);

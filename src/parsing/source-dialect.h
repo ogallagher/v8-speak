@@ -7,6 +7,7 @@
 
 #include <cstring>
 
+#include "src/base/optional.h"
 #include "src/base/vector.h"
 #include "src/common/globals.h"
 #include "src/flags/flags.h"
@@ -56,6 +57,13 @@ V8_INLINE SourceDialect DefaultSourceDialect() {
     return source_dialect;
   }
   return SourceDialect::kJsEng;
+}
+
+// Returns |source_dialect|, the dialect an embedder chose for one compile, or
+// the --source-dialect default when it chose none.
+V8_INLINE SourceDialect
+SourceDialectOrDefault(base::Optional<SourceDialect> source_dialect) {
+  return source_dialect.has_value() ? *source_dialect : DefaultSourceDialect();
 }
 
 // Returns the first spelling of the keyword |token| in |source_dialect|, or

@@ -49,6 +49,8 @@ Without one, the dialect is the default set by the `--source-dialect` v8 flag, w
 out/x64.debug/d8-speak --source-dialect=js-spa
 ```
 
+An embedder can instead choose the default for one compile, with the `default_source_dialect` argument of `v8::ScriptOrigin`: a dialect name as the magic comment spells it, which takes the place of `--source-dialect` for that script. A magic comment in the source still takes precedence. node-speak uses it to keep its own builtins in js-eng. Streamed compiles take only the flag's default, since streaming starts before the origin is known.
+
 Code compiled at runtime with `eval` or `Function` (and its async and generator variants) has no default of its own: without a magic comment in the string, it is parsed in the dialect of the script that calls it. Only when no user script is calling, such as a compile from the embedder, does it fall back to `--source-dialect`.
 
 The supported dialect names are defined in [src/parsing/source-dialect.h](src/parsing/source-dialect.h).

@@ -69,7 +69,8 @@ class V8_EXPORT ScriptOrigin {
                          Local<Value> source_map_url = Local<Value>(),
                          bool resource_is_opaque = false, bool is_wasm = false,
                          bool is_module = false,
-                         Local<Data> host_defined_options = Local<Data>())
+                         Local<Data> host_defined_options = Local<Data>(),
+                         Local<String> default_source_dialect = Local<String>())
       : v8_isolate_(isolate),
         resource_name_(resource_name),
         resource_line_offset_(resource_line_offset),
@@ -78,7 +79,8 @@ class V8_EXPORT ScriptOrigin {
                  is_module),
         script_id_(script_id),
         source_map_url_(source_map_url),
-        host_defined_options_(host_defined_options) {
+        host_defined_options_(host_defined_options),
+        default_source_dialect_(default_source_dialect) {
     VerifyHostDefinedOptions();
   }
 
@@ -90,6 +92,15 @@ class V8_EXPORT ScriptOrigin {
   V8_INLINE Local<Data> GetHostDefinedOptions() const;
   V8_INLINE ScriptOriginOptions Options() const { return options_; }
 
+  /**
+   * The source dialect of the script when its source has no sourceDialect
+   * magic comment, by the name the magic comment uses. It takes the place of
+   * the --source-dialect flag for this compile; empty uses the flag. A name
+   * that is not a dialect is an API error. Streamed compiles take it only when
+   * it names the dialect the --source-dialect flag selects.
+   */
+  V8_INLINE Local<String> DefaultSourceDialect() const;
+
  private:
   void VerifyHostDefinedOptions() const;
   Isolate* v8_isolate_;
@@ -100,6 +111,7 @@ class V8_EXPORT ScriptOrigin {
   int script_id_;
   Local<Value> source_map_url_;
   Local<Data> host_defined_options_;
+  Local<String> default_source_dialect_;
 };
 
 /**
@@ -208,6 +220,10 @@ int ScriptOrigin::ColumnOffset() const { return resource_column_offset_; }
 int ScriptOrigin::ScriptId() const { return script_id_; }
 
 Local<Value> ScriptOrigin::SourceMapUrl() const { return source_map_url_; }
+
+Local<String> ScriptOrigin::DefaultSourceDialect() const {
+  return default_source_dialect_;
+}
 
 }  // namespace v8
 
