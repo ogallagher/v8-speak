@@ -253,7 +253,8 @@ void Scanner::TryToParseSourceURLComment() {
   } else {
     return;
   }
-  while (IsWhiteSpace(c0_)) {
+  // Only sourceDialect allows whitespace before '='.
+  while (value == nullptr && IsWhiteSpace(c0_)) {
     Advance();
   }
   if (c0_ != '=') return;
