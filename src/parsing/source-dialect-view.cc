@@ -327,6 +327,17 @@ bool IsEngineDefinedByKind(Isolate* isolate, Handle<JSReceiver> holder,
   return IsResultProperty(isolate, holder, it);
 }
 
+// Returns whether the embedder marked |holder| as core (see
+// SourceDialectMarkCore). The answer depends only on |holder|'s map, or for
+// dictionary-mode objects on its properties.
+bool IsMarkedCore(Isolate* isolate, Handle<JSReceiver> holder) {
+  Object symbol = isolate->heap()->source_dialect_core_symbol();
+  if (!symbol.IsSymbol() || !holder->IsJSObject()) return false;
+  LookupIterator marker(isolate, holder, handle(Symbol::cast(symbol), isolate),
+                        holder, LookupIterator::OWN_SKIP_INTERCEPTOR);
+  return marker.state() == LookupIterator::DATA;
+}
+
 // Returns whether a receiver's resolution can be cached for its map: the map
 // determines its own properties, and changes to its prototype chain
 // invalidate the chain's validity cell.
@@ -438,7 +449,8 @@ Handle<String> ResolveOnChain(Isolate* isolate, Handle<JSReceiver> start,
         continue;
       }
       if (IsEngineDefinedByKind(isolate, holder, key.canonical,
-                                key.categories, &it)) {
+                                key.categories, &it) ||
+          IsMarkedCore(isolate, holder)) {
         return key.core_key;
       }
       // Whether the holder is a builtin object depends on its identity. The
@@ -1533,6 +1545,35 @@ void SourceDialectNoteResult(Isolate* isolate, Handle<JSObject> result) {
   // marker's map transition.
   JSObject::AddProperty(isolate, result, marker,
                         isolate->factory()->true_value(), NONE);
+}
+
+bool SourceDialectCanMarkCore(JSReceiver object) {
+  return object.IsJSObject() && !object.IsJSGlobalProxy() &&
+         !object.IsJSGlobalObject() && !object.IsJSModuleNamespace() &&
+         !object.IsAlwaysSharedSpaceJSObject();
+}
+
+void SourceDialectMarkCore(Isolate* isolate, Handle<JSObject> object) {
+  DCHECK(SourceDialectCanMarkCore(*object));
+  if (IsMarkedCore(isolate, object)) return;
+  Handle<Symbol> marker;
+  Object symbol = isolate->heap()->source_dialect_core_symbol();
+  if (symbol.IsSymbol()) {
+    marker = handle(Symbol::cast(symbol), isolate);
+  } else {
+    marker = isolate->factory()->NewPrivateSymbol();
+    isolate->heap()->SetSourceDialectCoreSymbol(*marker);
+  }
+  // Not enumerable, so that the fast path for cloning objects (spread), which
+  // copies the descriptors of its source, leaves marked objects to the slow
+  // path, which copies no private symbols: clones are plain data.
+  JSObject::AddProperty(isolate, object, marker,
+                        isolate->factory()->true_value(), DONT_ENUM);
+  // Keys that the object already has can collide now that its core names are
+  // core. Listing the keys of some objects would call into the embedder.
+  Map map = object->map();
+  if (map.has_named_interceptor() || map.is_access_check_needed()) return;
+  SourceDialectNoteKeys(isolate, object);
 }
 
 namespace {

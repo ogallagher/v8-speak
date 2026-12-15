@@ -4819,6 +4819,19 @@ Maybe<bool> v8::Object::SetPrivate(Local<Context> context, Local<Private> key,
   return Just(true);
 }
 
+void v8::Object::MarkSourceDialectCore() {
+  auto self = Utils::OpenHandle(this);
+  i::Isolate* i_isolate = self->GetIsolate();
+  if (!Utils::ApiCheck(i::SourceDialectCanMarkCore(*self),
+                       "v8::Object::MarkSourceDialectCore",
+                       "Not an object that can be marked as core")) {
+    return;
+  }
+  ENTER_V8_NO_SCRIPT_NO_EXCEPTION(i_isolate);
+  i::HandleScope scope(i_isolate);
+  i::SourceDialectMarkCore(i_isolate, i::Handle<i::JSObject>::cast(self));
+}
+
 MaybeLocal<Value> v8::Object::Get(Local<v8::Context> context,
                                   Local<Value> key) {
   PREPARE_FOR_EXECUTION(context, Object, Get, Value);

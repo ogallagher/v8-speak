@@ -358,6 +358,8 @@ class Symbol;
     SourceDialectRetiredTransitionCell)                                     \
   /* Private symbol that marks builtin results, allocated on first use */   \
   V(HeapObject, source_dialect_result_symbol, SourceDialectResultSymbol)    \
+  /* Private symbol that marks embedder core objects, likewise */           \
+  V(HeapObject, source_dialect_core_symbol, SourceDialectCoreSymbol)        \
   IF_WASM(V, HeapObject, active_continuation, ActiveContinuation)           \
   IF_WASM(V, HeapObject, active_suspender, ActiveSuspender)                 \
   IF_WASM(V, WeakArrayList, js_to_wasm_wrappers, JSToWasmWrappers)          \

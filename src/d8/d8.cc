@@ -65,6 +65,7 @@
 #include "src/parsing/parse-info.h"
 #include "src/parsing/parsing.h"
 #include "src/parsing/scanner-character-streams.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/parsing/source-dialect.h"
 #include "src/profiler/profile-generator.h"
 #include "src/sandbox/testing.h"
@@ -2088,6 +2089,20 @@ void Shell::RealmSharedSet(Local<String> property, Local<Value> value,
   data->realm_shared_.Reset(isolate, value);
 }
 
+// Marks an object as core; see v8::Object::MarkSourceDialectCore.
+void Shell::DialectMarkCore(const v8::FunctionCallbackInfo<v8::Value>& args) {
+  Isolate* isolate = args.GetIsolate();
+  HandleScope handle_scope(isolate);
+  if (!args[0]->IsObject() ||
+      !i::SourceDialectCanMarkCore(
+          *Utils::OpenHandle(*args[0].As<Object>()))) {
+    isolate->ThrowException(v8::Exception::TypeError(String::NewFromUtf8Literal(
+        isolate, "Not an object that can be marked as core")));
+    return;
+  }
+  args[0].As<Object>()->MarkSourceDialectCore();
+}
+
 void Shell::LogGetAndStop(const v8::FunctionCallbackInfo<v8::Value>& args) {
   Isolate* isolate = args.GetIsolate();
   i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(isolate);
@@ -3428,6 +3443,12 @@ Local<ObjectTemplate> Shell::CreateD8Template(Isolate* isolate) {
                       FunctionTemplate::New(isolate, LogGetAndStop));
 
     d8_template->Set(isolate, "log", log_template);
+  }
+  {
+    Local<ObjectTemplate> dialect_template = ObjectTemplate::New(isolate);
+    dialect_template->Set(isolate, "markCore",
+                          FunctionTemplate::New(isolate, DialectMarkCore));
+    d8_template->Set(isolate, "dialect", dialect_template);
   }
   {
     Local<ObjectTemplate> dom_template = ObjectTemplate::New(isolate);

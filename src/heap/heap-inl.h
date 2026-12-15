@@ -192,6 +192,10 @@ void Heap::SetSourceDialectResultSymbol(Symbol symbol) {
   roots_table()[RootIndex::kSourceDialectResultSymbol] = symbol.ptr();
 }
 
+void Heap::SetSourceDialectCoreSymbol(Symbol symbol) {
+  roots_table()[RootIndex::kSourceDialectCoreSymbol] = symbol.ptr();
+}
+
 void Heap::SetMessageListeners(TemplateList value) {
   roots_table()[RootIndex::kMessageListeners] = value.ptr();
 }

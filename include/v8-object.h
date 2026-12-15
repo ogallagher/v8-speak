@@ -400,6 +400,24 @@ class V8_EXPORT Object : public Value {
   MaybeLocal<Value> GetPrivate(Local<Context> context, Local<Private> key);
 
   /**
+   * v8-speak: marks this object as core, as V8's own builtin objects are. Code
+   * in each source dialect then names the object's properties by its dialect's
+   * spellings of V8's core identifiers, on this object and on objects that
+   * inherit from it. For embedder objects that replace or extend builtins, such
+   * as a console.
+   *
+   * Applies to every property the object has, now or later, and only to the
+   * object itself: mark its prototypes, and the objects it holds, separately.
+   * Mark it before user code sees it, since objects that already inherit from
+   * it are not checked for names that collide between dialects. Marking it
+   * again has no effect.
+   *
+   * The object cannot be a Proxy (mark its target), a global object, a module
+   * namespace or a shared object.
+   */
+  void MarkSourceDialectCore();
+
+  /**
    * Returns an array containing the names of the enumerable properties
    * of this object, including properties from prototype objects.  The
    * array returned by this method contains the same values as would

@@ -17510,6 +17510,41 @@ TEST(ScriptOriginDefaultSourceDialect) {
                       isolate, f->GetScriptOrigin().DefaultSourceDialect())));
 }
 
+// Core identifiers resolve on objects that the embedder marks as core, whatever
+// context they are from.
+TEST(MarkSourceDialectCore) {
+  LocalContext env;
+  v8::Isolate* isolate = env->GetIsolate();
+  v8::HandleScope scope(isolate);
+  v8::Local<v8::Context> context = env.local();
+  v8::Local<v8::Context> other = v8::Context::New(isolate);
+  other->SetSecurityToken(context->GetSecurityToken());
+
+  for (v8::Local<v8::Context> creation_context : {context, other}) {
+    v8::Local<v8::Object> console;
+    {
+      v8::Context::Scope context_scope(creation_context);
+      console = CompileRun("({log: 'eng'})").As<v8::Object>();
+    }
+    CHECK(env->Global()->Set(context, v8_str("o"), console).FromJust());
+    CHECK(CompileRunWithDefaultSourceDialect(context, "o.reg", "js-spa")
+              ->IsUndefined());
+    console->MarkSourceDialectCore();
+    console->MarkSourceDialectCore();
+    CHECK(IsEngString(isolate, CompileRunWithDefaultSourceDialect(
+                                   context, "o.reg", "js-spa")));
+    CHECK(CompileRunWithDefaultSourceDialect(context, "o.log", "js-spa")
+              ->IsUndefined());
+    CHECK(IsEngString(isolate, CompileRunWithDefaultSourceDialect(
+                                   context, "o.log", "js-eng")));
+    CHECK_EQ(1u, console
+                     ->GetOwnPropertyNames(context, v8::ALL_PROPERTIES,
+                                           v8::KeyConversionMode::kKeepNumbers)
+                     .ToLocalChecked()
+                     ->Length());
+  }
+}
+
 // An embedder running with another --source-dialect, such as node-speak,
 // compiles its own js-eng code with a js-eng default in the ScriptOrigin.
 TEST(ScriptOriginDefaultSourceDialectOverridesFlag) {

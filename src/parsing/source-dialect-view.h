@@ -284,9 +284,10 @@ V8_EXPORT_PRIVATE bool SourceDialectIsBuiltinObject(Object table,
 // property site whose meaning depends on |receiver|, stands for. A vocabulary
 // word stands for its core identifier where the core identifier's canonical
 // name is a property the engine defined on |receiver| or its prototype chain
-// (a property of a builtin object, a native accessor, a property of functions,
-// or a property the engine creates on errors, regexps, arguments objects and
-// match results), and always for language protocol names. Elsewhere, and for
+// (a property of a builtin object or of an object the embedder marked as core,
+// a native accessor, a property of functions, or a property the engine creates
+// on errors, regexps, arguments objects and match results), and always for
+// language protocol names. Elsewhere, and for
 // keys that are not vocabulary words, returns |key|. Numbers and symbols pass
 // through.
 V8_EXPORT_PRIVATE Handle<Object> SourceDialectResolveKey(
@@ -429,6 +430,21 @@ V8_EXPORT_PRIVATE Handle<Name> SourceDialectMemberFunctionName(
 // first script is compiled.
 V8_EXPORT_PRIVATE void SourceDialectNoteResult(Isolate* isolate,
                                                Handle<JSObject> result);
+
+// Returns whether SourceDialectMarkCore can mark |object|: an object with
+// properties of its own, so not a proxy, whose words resolve on its target;
+// not a global object or a module namespace, which have rules of their own (see
+// SourceDialectResolveKey); and not a shared object, whose layout is fixed.
+V8_EXPORT_PRIVATE bool SourceDialectCanMarkCore(JSReceiver object);
+
+// Marks |object|, an object of the embedder, as core: every property it has,
+// now or later, counts as engine-defined (see SourceDialectResolveKey), as
+// the properties of a builtin object do. The mark is a private symbol
+// property, so the object's map determines it: marking an object changes its
+// map, which invalidates what was cached for it or for objects that inherit
+// from it. Does nothing if |object| is already marked.
+V8_EXPORT_PRIVATE void SourceDialectMarkCore(Isolate* isolate,
+                                             Handle<JSObject> object);
 
 // RegExp named capture groups. The name of a group is the key of its
 // property on the groups objects of matches, which have no prototype: the key

@@ -3424,6 +3424,48 @@ UNINITIALIZED_TEST(SnapshotCreatorArrayJoinWithKeep) {
   FreeCurrentEmbeddedBlob();
 }
 
+// Objects marked as core stay marked in a context snapshot, as node-speak's
+// console must.
+UNINITIALIZED_TEST(SnapshotCreatorMarkSourceDialectCore) {
+  DisableAlwaysOpt();
+  DisableEmbeddedBlobRefcounting();
+  v8::StartupData blob;
+  {
+    v8::SnapshotCreator creator;
+    v8::Isolate* isolate = creator.GetIsolate();
+    {
+      v8::HandleScope handle_scope(isolate);
+      v8::Local<v8::Context> context = v8::Context::New(isolate);
+      v8::Context::Scope context_scope(context);
+      CompileRun("var marked = {log: 'log'}; var plain = {log: 'log'};");
+      CompileRun("marked").As<v8::Object>()->MarkSourceDialectCore();
+      creator.SetDefaultContext(context);
+    }
+    blob =
+        creator.CreateBlob(v8::SnapshotCreator::FunctionCodeHandling::kClear);
+  }
+
+  v8::Isolate::CreateParams params;
+  params.snapshot_blob = &blob;
+  params.array_buffer_allocator = CcTest::array_buffer_allocator();
+  // Test-appropriate equivalent of v8::Isolate::New.
+  v8::Isolate* isolate = TestSerializer::NewIsolate(params);
+  {
+    v8::Isolate::Scope isolate_scope(isolate);
+    v8::HandleScope handle_scope(isolate);
+    v8::Local<v8::Context> context = v8::Context::New(isolate);
+    v8::Context::Scope context_scope(context);
+    ExpectString("//# sourceDialect=js-spa\nmarked.reg", "log");
+    ExpectUndefined("//# sourceDialect=js-spa\nplain.reg");
+    // Objects marked after deserialization use the same mark.
+    CompileRun("plain").As<v8::Object>()->MarkSourceDialectCore();
+    ExpectString("//# sourceDialect=js-spa\nplain.reg", "log");
+  }
+  isolate->Dispose();
+  delete[] blob.data;
+  FreeCurrentEmbeddedBlob();
+}
+
 v8::StartupData CreateCustomSnapshotWithDuplicateFunctions() {
   v8::SnapshotCreator creator;
   v8::Isolate* isolate = creator.GetIsolate();

@@ -947,6 +947,7 @@ class Heap {
   V8_INLINE void SetSourceDialectKeyCache(FixedArray cache);
   V8_INLINE void SetSourceDialectRetiredTransitionCell(Cell cell);
   V8_INLINE void SetSourceDialectResultSymbol(Symbol symbol);
+  V8_INLINE void SetSourceDialectCoreSymbol(Symbol symbol);
   V8_INLINE void SetRootNoScriptSharedFunctionInfos(Object value);
   V8_INLINE void SetMessageListeners(TemplateList value);
   V8_INLINE void SetFunctionsMarkedForManualOptimization(Object bytecode);
