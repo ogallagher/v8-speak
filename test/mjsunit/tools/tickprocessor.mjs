@@ -235,6 +235,85 @@ await (async function testMacOSCppEntriesProvider() {
 })();
 
 
+await (async function testMacOSCppEntriesProviderTextSection() {
+  // The logged library start is the runtime address of the __text section,
+  // which can be at any offset from the start of the image.
+  const oldOs = globalThis.os;
+  const files = {
+    // System library, linked at address 0.
+    '/usr/lib/system/libsystem_kernel.dylib': {
+      nm: [
+        '0000000000001640 _kdebug_is_enabled',
+        '000000000000168d _kdebug_typefilter',
+        '000000000000498e _write$NOCANCEL',
+        '00000000000049a5 _last\n'
+      ],
+      objdump: [
+        '',
+        'Sections:',
+        'Idx Name          Size     VMA              Type',
+        '  0 __text        000259ef 0000000000001640 TEXT',
+        '  1 __const       00000250 0000000000027030 DATA\n'
+      ]
+    },
+    // Executable, linked at a non-zero address.
+    'd8': {
+      nm: [
+        '0000000100000000 __mh_execute_header',
+        '0000000100000940 _main',
+        '0000000100000a00 _last\n'
+      ],
+      objdump: [
+        '  0 __text        00001000 0000000100000940 TEXT\n'
+      ]
+    },
+    'no_objdump': {
+      nm: ['0000000000001000 _first', '0000000000001100 _last\n']
+    }
+  };
+  globalThis.os = {
+    system(name, args) {
+      const output = files[args.at(-1)]?.[name];
+      if (output === undefined) throw new Error(`${name} failed`);
+      return output.join('\n');
+    }
+  };
+
+  // Reuse one provider, as the tick processor does, to check that nothing
+  // carries over from one library to the next.
+  const provider = new MacOSCppEntriesProvider('nm', 'objdump', '', '');
+  async function symbols(...library) {
+    const result = [];
+    await provider.parseVmSymbols(
+        ...library, (...params) => result.push(params));
+    return result;
+  }
+
+  try {
+    const base = 0x7ff806612000;
+    const slide = 0x62d4000;
+    assertEquals(
+        [['_kdebug_is_enabled', base + 0x1640, base + 0x168d],
+         ['_kdebug_typefilter', base + 0x168d, base + 0x498e],
+         ['_write$NOCANCEL', base + 0x498e, base + 0x49a5],
+         ['_last', base + 0x49a5, base + 0x2702f]],
+        await symbols('/usr/lib/system/libsystem_kernel.dylib',
+                      base + 0x1640, base + 0x2702f, slide));
+    assertEquals(
+        [['_main', 0x100000940 + slide, 0x100000a00 + slide],
+         ['_last', 0x100000a00 + slide, 0x100001940 + slide]],
+        await symbols('d8', 0x100000940 + slide, 0x100001940 + slide, slide));
+    assertEquals(
+        [['_first', base + 0x1000, base + 0x1100],
+         ['_last', base + 0x1100, base + 0x2000]],
+        await symbols('no_objdump', base, base + 0x2000, slide));
+    assertEquals([], await symbols('missing', base, base + 0x2000, slide));
+  } finally {
+    globalThis.os = oldOs;
+  }
+})();
+
+
 await (async function testWindowsCppEntriesProvider() {
   var oldLoadSymbols = WindowsCppEntriesProvider.prototype.loadSymbols;
 

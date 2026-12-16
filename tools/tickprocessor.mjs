@@ -68,6 +68,15 @@ class CppEntriesProvider {
     return funcInfo.start >= start && funcInfo.end <= end;
   }
 
+  // Returns what to add to a symbol's address in the library file to get its
+  // address at runtime.
+  symbolOffset(symbolStart, libStart, libEnd, libASLRSlide) {
+    if (symbolStart < libStart && symbolStart < libEnd - libStart) {
+      return libStart;
+    }
+    return libASLRSlide;
+  }
+
   async parseVmSymbols(libName, libStart, libEnd, libASLRSlide, processorFunc) {
     if (!this._isEnabled) return;
     await this.loadSymbols(libName);
@@ -112,12 +121,8 @@ class CppEntriesProvider {
       const funcInfo = this.parseNextLine();
       if (funcInfo === null) continue;
       if (funcInfo === false) break;
-      if (funcInfo.start < libStart &&
-        funcInfo.start < libEnd - libStart) {
-        funcInfo.start += libStart;
-      } else {
-        funcInfo.start += libASLRSlide;
-      }
+      funcInfo.start +=
+        this.symbolOffset(funcInfo.start, libStart, libEnd, libASLRSlide);
       if (funcInfo.size) {
         funcInfo.end = funcInfo.start + funcInfo.size;
       }
@@ -254,10 +259,22 @@ export class MacOSCppEntriesProvider extends LinuxCppEntriesProvider {
     super(nmExec, objdumpExec, targetRootFS, apkEmbeddedLibrary);
     // Note an empty group. It is required, as LinuxCppEntriesProvider expects 3 groups.
     this.FUNC_RE = /^([0-9a-fA-F]{8,16})() (.*)$/;
+    // Address of the __text section in the library file, if known.
+    this.textVma = undefined;
+  }
+
+  // On macOS, libStart is the runtime address of the __text section, which is
+  // not where the image starts.
+  symbolOffset(symbolStart, libStart, libEnd, libASLRSlide) {
+    if (this.textVma === undefined) {
+      return super.symbolOffset(symbolStart, libStart, libEnd, libASLRSlide);
+    }
+    return libStart - this.textVma;
   }
 
   async loadSymbols(libName) {
     this.parsePos = 0;
+    this.textVma = undefined;
     libName = this.targetRootFS + libName;
 
     // It seems that in OS X `nm` thinks that `-f` is a format option, not a
@@ -269,7 +286,23 @@ export class MacOSCppEntriesProvider extends LinuxCppEntriesProvider {
     } catch (e) {
       // If the library cannot be found on this system let's not panic.
       this.symbols = '';
+      return;
     }
+
+    try {
+      const objdumpOutput = os.system(this.objdumpExec, ['-h', libName], -1, -1);
+      this.textVma = this.parseTextVma(objdumpOutput);
+    } catch (e) {
+      // Without objdump, fall back to guessing the offset of each symbol.
+    }
+  }
+
+  parseTextVma(objdumpOutput) {
+    for (const line of objdumpOutput.split('\n')) {
+      const [, sectionName, , vma] = line.trim().split(/\s+/);
+      if (sectionName === '__text') return parseInt(vma, 16);
+    }
+    return undefined;
   }
 }
 
