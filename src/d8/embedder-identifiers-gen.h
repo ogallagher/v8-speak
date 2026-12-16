@@ -15,6 +15,8 @@ constexpr v8::EmbedderIdentifiers::Identifier kIdentifiers[] = {
     {"argv", v8::EmbedderIdentifiers::kProperty},
     {"exitCode", v8::EmbedderIdentifiers::kProperty},
     {"readFile", v8::EmbedderIdentifiers::kProperty},
+    {"encoding", v8::EmbedderIdentifiers::kProperty},
+    {"require", v8::EmbedderIdentifiers::kWrapperParameter},
     {"pid", v8::EmbedderIdentifiers::kProperty},
     {"export", v8::EmbedderIdentifiers::kProperty},
     {"diagnosticReportExcludesNetworkInterfaces",
@@ -22,7 +24,8 @@ constexpr v8::EmbedderIdentifiers::Identifier kIdentifiers[] = {
 };
 
 constexpr v8::EmbedderIdentifiers::Identifier kBuiltinIdentifiers[] = {
-    {"module", v8::EmbedderIdentifiers::kGlobal},
+    {"module", v8::EmbedderIdentifiers::kGlobal |
+                   v8::EmbedderIdentifiers::kWrapperParameter},
 };
 
 constexpr const char* kJsSpaSpellings[] = {
@@ -31,6 +34,8 @@ constexpr const char* kJsSpaSpellings[] = {
     "argumentosL\303\255nea",
     "c\303\263digoSalida",
     "leeArchivo",
+    "codificaci\303\263n",
+    "requiere",
     "pid",
     "exporta",
     "informeDiagn\303\263sticoExcluyeInterfacesDeRed",
@@ -41,7 +46,7 @@ constexpr v8::EmbedderIdentifiers::Dialect kDialects[] = {
 };
 
 constexpr v8::EmbedderIdentifiers kEmbedderIdentifiers = {
-    kIdentifiers, 8, kDialects, 1, kBuiltinIdentifiers, 1};
+    kIdentifiers, 10, kDialects, 1, kBuiltinIdentifiers, 1};
 
 }  // namespace embedder_identifiers
 

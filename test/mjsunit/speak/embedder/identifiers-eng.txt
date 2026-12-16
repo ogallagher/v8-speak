@@ -9,6 +9,8 @@ Buffer, Buffer
 argv, argv
 exitCode, exitCode
 readFile, readFile
+encoding, encoding
+require, require
 pid, pid
 # A js-eng keyword, which takes its spelling from each dialect's keywords.
 export, export

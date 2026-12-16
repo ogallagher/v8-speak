@@ -384,7 +384,7 @@ TEST(EmbedderIdentifiersTest, RejectsInvalidVocabularies) {
   pair[1].name = "x";
   ASSERT_DEATH_IF_SUPPORTED(v8::V8::SetEmbedderIdentifiers(&identifiers),
                             "duplicate name");
-  pair[1] = {"y", 1 << 1};
+  pair[1] = {"y", 1 << 2};
   ASSERT_DEATH_IF_SUPPORTED(v8::V8::SetEmbedderIdentifiers(&identifiers),
                             "unknown categories");
   Identifiers builtin = {nullptr, 0, nullptr, 0, pair, 1};

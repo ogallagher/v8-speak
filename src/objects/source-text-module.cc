@@ -12,10 +12,32 @@
 #include "src/objects/module-inl.h"
 #include "src/objects/objects-inl.h"
 #include "src/objects/shared-function-info.h"
+#include "src/parsing/parse-info.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/utils/ostreams.h"
 
 namespace v8 {
 namespace internal {
+
+namespace {
+
+// Returns the name that |entry| of |module|, an import or an indirect export,
+// imports from the module it requests: |module|'s source dialect spells the
+// names of core exports its own way. This has to be known before the export is
+// resolved, since resolving a name through star exports adds it to the export
+// table of the module that has them, whichever module asks for it.
+Handle<String> ResolvedImportName(Isolate* isolate,
+                                  Handle<SourceTextModule> module,
+                                  Handle<SourceTextModuleInfoEntry> entry) {
+  Handle<String> name(String::cast(entry->import_name()), isolate);
+  Handle<Module> requested_module(
+      Module::cast(module->requested_modules().get(entry->module_request())),
+      isolate);
+  return SourceDialectImportName(isolate, requested_module, name,
+                                 ScriptSourceDialect(module->GetScript()));
+}
+
+}  // namespace
 
 struct StringHandleHash {
   V8_INLINE size_t operator()(Handle<String> string) const {
@@ -201,8 +223,8 @@ MaybeHandle<Cell> SourceTextModule::ResolveExport(
       if (must_resolve) {
         return isolate->ThrowAt<Cell>(
             isolate->factory()->NewSyntaxError(
-                MessageTemplate::kCyclicModuleDependency, export_name,
-                module_specifier),
+                MessageTemplate::kCyclicModuleDependency,
+                SourceDialectPlainKey(isolate, export_name), module_specifier),
             &loc);
       }
       return MaybeHandle<Cell>();
@@ -214,7 +236,7 @@ MaybeHandle<Cell> SourceTextModule::ResolveExport(
     // Not yet resolved indirect export.
     Handle<SourceTextModuleInfoEntry> entry =
         Handle<SourceTextModuleInfoEntry>::cast(object);
-    Handle<String> import_name(String::cast(entry->import_name()), isolate);
+    Handle<String> import_name = ResolvedImportName(isolate, module, entry);
     Handle<Script> script(module->GetScript(), isolate);
     MessageLocation new_loc(script, entry->beg_pos(), entry->end_pos());
 
@@ -290,7 +312,9 @@ MaybeHandle<Cell> SourceTextModule::ResolveExportUsingStarExports(
         if (*unique_cell != *cell) {
           return isolate->ThrowAt<Cell>(isolate->factory()->NewSyntaxError(
                                             MessageTemplate::kAmbiguousExport,
-                                            module_specifier, export_name),
+                                            module_specifier,
+                                            SourceDialectPlainKey(
+                                                isolate, export_name)),
                                         &loc);
         }
       } else if (isolate->has_pending_exception()) {
@@ -311,8 +335,9 @@ MaybeHandle<Cell> SourceTextModule::ResolveExportUsingStarExports(
   // Unresolvable.
   if (must_resolve) {
     return isolate->ThrowAt<Cell>(
-        isolate->factory()->NewSyntaxError(MessageTemplate::kUnresolvableExport,
-                                           module_specifier, export_name),
+        isolate->factory()->NewSyntaxError(
+            MessageTemplate::kUnresolvableExport, module_specifier,
+            SourceDialectPlainKey(isolate, export_name)),
         &loc);
   }
   return MaybeHandle<Cell>();
@@ -503,7 +528,7 @@ bool SourceTextModule::FinishInstantiate(
   for (int i = 0, n = regular_imports->length(); i < n; ++i) {
     Handle<SourceTextModuleInfoEntry> entry(
         SourceTextModuleInfoEntry::cast(regular_imports->get(i)), isolate);
-    Handle<String> name(String::cast(entry->import_name()), isolate);
+    Handle<String> name = ResolvedImportName(isolate, module, entry);
     MessageLocation loc(script, entry->beg_pos(), entry->end_pos());
     ResolveSet resolve_set(zone);
     Handle<Cell> cell;
@@ -532,6 +557,27 @@ bool SourceTextModule::FinishInstantiate(
   }
 
   return MaybeTransitionComponent(isolate, module, stack, kLinked);
+}
+
+bool SourceTextModule::HasOwnExportName(String name) const {
+  DisallowGarbageCollection no_gc;
+  SourceTextModuleInfo module_info = info();
+  for (int i = 0, n = module_info.RegularExportCount(); i < n; ++i) {
+    FixedArray names = module_info.RegularExportExportNames(i);
+    for (int j = 0, length = names.length(); j < length; ++j) {
+      if (String::cast(names.get(j)).Equals(name)) return true;
+    }
+  }
+  FixedArray special_exports = module_info.special_exports();
+  for (int i = 0, n = special_exports.length(); i < n; ++i) {
+    Object export_name =
+        SourceTextModuleInfoEntry::cast(special_exports.get(i)).export_name();
+    // The names of star exports are undefined.
+    if (export_name.IsString() && String::cast(export_name).Equals(name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void SourceTextModule::FetchStarExports(Isolate* isolate,

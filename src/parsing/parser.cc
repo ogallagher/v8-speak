@@ -748,6 +748,10 @@ ZonePtrList<const AstRawString>* Parser::PrepareWrappedArguments(
     const AstRawString* argument_string = ast_value_factory()->GetString(
         String::cast(arguments->get(i)),
         SharedStringAccessGuardIfNeeded(isolate));
+    // The scanner has read the magic comments before the first token, which
+    // select the dialect.
+    argument_string = SourceDialectWrapperParameterName(
+        ast_value_factory(), scanner()->source_dialect(), argument_string);
     arguments_for_wrapped_function->Add(argument_string, zone);
   }
   return arguments_for_wrapped_function;

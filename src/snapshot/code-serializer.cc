@@ -715,11 +715,16 @@ uint32_t SerializedCodeData::SourceHash(Handle<String> source,
 
   static constexpr uint32_t kModuleFlagMask = (1 << 31);
   const uint32_t is_module = origin_options.IsModule() ? kModuleFlagMask : 0;
-  DCHECK_EQ(0, source_length & kModuleFlagMask);
+  static constexpr uint32_t kEmbedderCoreFlagMask = (1 << 30);
+  const uint32_t is_embedder_core =
+      origin_options.IsEmbedderCore() ? kEmbedderCoreFlagMask : 0;
+  static_assert(String::kMaxLength < kEmbedderCoreFlagMask);
+  DCHECK_EQ(0, source_length & (kModuleFlagMask | kEmbedderCoreFlagMask));
 
   // Too many dialects for the free high bits, so the dialect is hashed in.
   return static_cast<uint32_t>(base::hash_combine(
-      source_length | is_module, static_cast<uint8_t>(default_source_dialect)));
+      source_length | is_module | is_embedder_core,
+      static_cast<uint8_t>(default_source_dialect)));
 }
 
 // Return ScriptData object and relinquish ownership over it to the caller.

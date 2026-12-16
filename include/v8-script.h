@@ -301,6 +301,22 @@ class V8_EXPORT Module : public Data {
       Isolate* isolate, Local<String> export_name, Local<Value> export_value);
 
   /**
+   * Marks this module as core: code in any source dialect imports its exports,
+   * and reads them from its namespace object, by the dialect's spellings of
+   * V8's core identifiers and of the embedder's (see
+   * V8::SetEmbedderIdentifiers). For modules that are part of the embedder's
+   * own API, whose export names are then canonical (js-eng) names.
+   *
+   * Also applies where another module reexports this one with `export *`.
+   * Names that other modules export themselves stay as written.
+   *
+   * The module must be a SyntheticModule that is not instantiated yet.
+   * Marking it again has no effect. The objects that it exports are marked
+   * separately (see Object::MarkSourceDialectCore).
+   */
+  void MarkSourceDialectCore();
+
+  /**
    * Search the modules requested directly or indirectly by the module for
    * any top-level await that has not yet resolved. If there is any, the
    * returned vector contains a tuple of the unresolved module and a message

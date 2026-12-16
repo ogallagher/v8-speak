@@ -1862,17 +1862,15 @@ bool MaglevGraphBuilder::TryBuildPropertyCellAccess(
   PropertyCellType property_cell_type = property_details.cell_type();
   DCHECK_EQ(PropertyKind::kData, property_details.kind());
 
+  // Always record a code dependency on the cell. A property that is not
+  // configurable cannot be deleted or become an accessor property, but its cell
+  // is replaced when a key that collides with its name in another source dialect
+  // is added (see SourceDialectNoteGlobalKey).
+  broker()->dependencies()->DependOnGlobalProperty(property_cell);
+
   if (!property_details.IsConfigurable() && property_details.IsReadOnly()) {
     SetAccumulator(GetConstant(property_cell_value));
     return true;
-  }
-
-  // Record a code dependency on the cell if we can benefit from the
-  // additional feedback, or the global property is configurable (i.e.
-  // can be deleted or reconfigured to an accessor property).
-  if (property_cell_type != PropertyCellType::kMutable ||
-      property_details.IsConfigurable()) {
-    broker()->dependencies()->DependOnGlobalProperty(property_cell);
   }
 
   // Load from constant/undefined global property can be constant-folded.

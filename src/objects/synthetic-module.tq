@@ -6,4 +6,7 @@ extern class SyntheticModule extends Module {
   name: String;
   export_names: FixedArray;
   evaluation_steps: Foreign;
+  // 1 if the embedder marked the module as core: its export names are core
+  // identifiers, which other source dialects import by their own spellings.
+  source_dialect_core: Smi;
 }

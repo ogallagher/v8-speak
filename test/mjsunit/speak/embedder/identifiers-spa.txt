@@ -6,5 +6,7 @@ Búfer, Buffer
 argumentosLínea, argv
 códigoSalida, exitCode
 leeArchivo, readFile
+codificación, encoding
+requiere, require
 pid, pid
 informeDiagnósticoExcluyeInterfacesDeRed, diagnosticReportExcludesNetworkInterfaces

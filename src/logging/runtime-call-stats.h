@@ -218,6 +218,7 @@ class RuntimeCallTimer final {
   V(Object_SetIntegrityLevel)                              \
   V(Object_SetPrivate)                                     \
   V(Object_SetPrototype)                                   \
+  V(Object_SourceDialectOptions)                           \
   V(ObjectTemplate_New)                                    \
   V(ObjectTemplate_NewInstance)                            \
   V(Object_ToArrayIndex)                                   \

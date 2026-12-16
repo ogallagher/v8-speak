@@ -48,6 +48,7 @@ class JSFunction;
 class JSGlobalObject;
 class JSObject;
 class JSReceiver;
+class Module;
 class Name;
 class Script;
 class String;
@@ -372,8 +373,10 @@ V8_EXPORT_PRIVATE MaybeHandle<FixedArray> SourceDialectKeyNames(
 
 // Returns |name|, the name of |function|, as the calling JavaScript code sees
 // it. The name of a builtin function that is a canonical name shows as the
-// caller's spelling (Array.from's name is "desde" in js-spa). The names of
-// user functions are as written.
+// caller's spelling (Array.from's name is "desde" in js-spa), and so does the
+// name of a function from a js-eng script of the embedder (see
+// v8::ScriptOriginOptions::IsEmbedderCore). The names of other functions are as
+// written.
 V8_EXPORT_PRIVATE Handle<Object> SourceDialectFunctionName(
     Isolate* isolate, Handle<JSFunction> function, Handle<Object> name);
 
@@ -405,6 +408,28 @@ V8_EXPORT_PRIVATE Handle<FixedArray> SourceDialectCallbackKeys(
 // {length: 2}, and arrays have their length under either spelling.
 V8_EXPORT_PRIVATE Handle<String> SourceDialectOptionKey(
     Isolate* isolate, Handle<Object> options, Handle<String> canonical);
+
+// Returns the name that |name|, the import name of an import or an indirect
+// export in |source_dialect| code as the parser gives it, has in
+// |requested_module|: the core key it stands for (see SourceDialectResolveKey)
+// where that is a core export of the module (see
+// Module::IsSourceDialectCoreExport), and |name| otherwise.
+V8_EXPORT_PRIVATE Handle<String> SourceDialectImportName(
+    Isolate* isolate, Handle<Module> requested_module, Handle<String> name,
+    SourceDialect source_dialect);
+
+// Returns the name that parameter |name| has in |source_dialect| code that the
+// embedder compiles as the body of a function (see
+// v8::ScriptCompiler::CompileFunction): the dialect's spelling of a canonical
+// name that the embedder listed as a wrapper parameter, and |name| otherwise.
+V8_EXPORT_PRIVATE Handle<String> SourceDialectWrapperParameter(
+    Isolate* isolate, Handle<String> name, SourceDialect source_dialect);
+
+// Returns |options|, an options object that the embedder's API received, with
+// the canonical names that the embedder reads in place of the spellings of the
+// code that called the API; see v8::Object::SourceDialectOptions.
+V8_EXPORT_PRIVATE MaybeHandle<JSReceiver> SourceDialectEmbedderOptions(
+    Isolate* isolate, Handle<JSReceiver> options);
 
 // Returns |key| with a custom key replaced by its name, as JSON text holds
 // keys. Other keys are returned as they are.

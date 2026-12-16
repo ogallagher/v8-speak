@@ -4280,6 +4280,9 @@ enum CoreIdentifierCategory : uint8_t {
   kCoreIdentifierFunction = 1 << 3,
   // A module export name that the language defines.
   kCoreIdentifierModule = 1 << 4,
+  // A parameter of the functions that the embedder wraps around source.
+  // Only embedders give names this category.
+  kCoreIdentifierWrapperParameter = 1 << 5,
 };
 
 constexpr uint8_t kBuiltinCoreIdentifierCategories[] = {

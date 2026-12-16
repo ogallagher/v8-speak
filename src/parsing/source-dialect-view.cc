@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "src/base/bits.h"
@@ -31,6 +32,7 @@
 #include "src/objects/keys.h"
 #include "src/objects/lookup-inl.h"
 #include "src/objects/map-inl.h"
+#include "src/objects/module-inl.h"
 #include "src/objects/property-cell-inl.h"
 #include "src/objects/prototype-inl.h"
 #include "src/objects/scope-info-inl.h"
@@ -286,12 +288,6 @@ bool IsResultProperty(Isolate* isolate, Handle<JSReceiver> holder,
 bool IsEngineDefinedByKind(Isolate* isolate, Handle<JSReceiver> holder,
                            Handle<String> name, uint8_t categories,
                            LookupIterator* it) {
-  // Module namespace entries are exports, as written, except the default
-  // export, whose name the language defines.
-  if (holder->IsJSModuleNamespace()) {
-    return it->state() == LookupIterator::ACCESSOR &&
-           (categories & kCoreIdentifierModule);
-  }
   // Native accessors: function name and length, array and string length,
   // error stack.
   if (it->state() == LookupIterator::ACCESSOR &&
@@ -363,6 +359,9 @@ bool IsMarkedCore(Isolate* isolate, Handle<JSReceiver> holder) {
 // invalidate the chain's validity cell.
 bool IsCacheableReceiver(HeapObject receiver) {
   if (receiver.IsString()) return true;
+  // Namespace objects have dictionary properties, but each has a map of its
+  // own, and its exports are fixed.
+  if (receiver.IsJSModuleNamespace()) return true;
   if (!receiver.IsJSObject() || receiver.IsJSGlobalProxy() ||
       receiver.IsJSGlobalObject()) {
     return false;
@@ -414,6 +413,9 @@ struct WrittenKey {
   uint8_t categories;
   // Whether the core identifier is from the embedder's vocabulary.
   bool is_embedder_word;
+  CoreIdentifierIndex index;
+  // The dialect the word is written in.
+  SourceDialect source_dialect;
 };
 
 // Returns false if |written| is not a vocabulary word of |source_dialect|.
@@ -430,7 +432,24 @@ bool LookupWrittenKey(Isolate* isolate, Handle<String> written,
   DCHECK_NE(index, kNoCoreIdentifier);
   result->categories = CoreIdentifierCategories(index);
   result->is_embedder_word = IsEmbedderCoreIdentifier(index);
+  result->index = index;
+  result->source_dialect = source_dialect;
   return true;
+}
+
+// Returns whether |key|'s canonical name is a core export of |module|: the name
+// of the default export, which the language defines, a language protocol name,
+// or an export of a module that the embedder marked as core. Other exports are
+// as written.
+bool IsCoreExport(Isolate* isolate, Handle<Module> module,
+                  const WrittenKey& key) {
+  if (key.categories & (kCoreIdentifierModule | kCoreIdentifierProtocol)) {
+    return true;
+  }
+  Handle<String> spelling = InternalizeSpelling(
+      isolate,
+      SourceDialectCoreIdentifierSpelling(key.source_dialect, key.index));
+  return module->IsSourceDialectCoreExport(isolate, key.canonical, spelling);
 }
 
 // The most proxies ResolveOnChain follows to their targets. A proxy can be on
@@ -469,6 +488,16 @@ Handle<String> ResolveOnChain(Isolate* isolate, Handle<JSReceiver> start,
                         LookupIterator::OWN_SKIP_INTERCEPTOR);
       if (it.state() != LookupIterator::DATA &&
           it.state() != LookupIterator::ACCESSOR) {
+        continue;
+      }
+      // Module namespace entries are exports, which never change.
+      if (holder->IsJSModuleNamespace()) {
+        Handle<Module> module(JSModuleNamespace::cast(*holder).module(),
+                              isolate);
+        if (it.state() == LookupIterator::ACCESSOR &&
+            IsCoreExport(isolate, module, key)) {
+          return key.core_key;
+        }
         continue;
       }
       if (IsEngineDefinedByKind(isolate, holder, key.canonical,
@@ -552,17 +581,19 @@ Handle<String> ResolveWrittenKey(Isolate* isolate, Handle<Object> receiver,
   return ResolveOnReceiver(isolate, receiver, written, key, by_map);
 }
 
-// Returns whether core identifier |index| is a core name on |receiver|: a
-// language protocol name, or a property that the engine defined on
-// |receiver| or its prototype chain.
+// Returns whether core identifier |index| is a core name on |receiver| in
+// |source_dialect|: a language protocol name, or a property that the engine
+// defined on |receiver| or its prototype chain.
 bool IsCoreOn(Isolate* isolate, Handle<Object> receiver,
-              CoreIdentifierIndex index) {
+              CoreIdentifierIndex index, SourceDialect source_dialect) {
   WrittenKey key;
   key.canonical =
       InternalizeSpelling(isolate, CoreIdentifierCanonicalName(index));
   key.core_key = key.canonical;
   key.categories = CoreIdentifierCategories(index);
   key.is_embedder_word = IsEmbedderCoreIdentifier(index);
+  key.index = index;
+  key.source_dialect = source_dialect;
   if (key.categories & kCoreIdentifierProtocol) return true;
   Handle<String> none = isolate->factory()->empty_string();
   bool by_map;
@@ -645,7 +676,7 @@ Handle<Object> ShowKey(Isolate* isolate, Handle<Object> receiver,
     CoreIdentifierIndex index =
         static_cast<CoreIdentifierIndex>(Smi::ToInt(value));
     if (!v8_flags.ignore_dialect_name_collisions &&
-        IsCoreOn(isolate, receiver, index)) {
+        IsCoreOn(isolate, receiver, index, source_dialect)) {
       *collision = index;
     }
     return string;
@@ -1167,15 +1198,23 @@ MaybeHandle<FixedArray> SourceDialectKeyNames(Isolate* isolate,
 Handle<Object> SourceDialectFunctionName(Isolate* isolate,
                                          Handle<JSFunction> function,
                                          Handle<Object> name) {
-  if (!name->IsString() || function->shared().IsUserJavaScript()) {
-    return name;
+  if (!name->IsString()) return name;
+  // Check the function first: finding the caller walks the stack.
+  if (function->shared().IsUserJavaScript()) {
+    // The embedder's own functions have canonical names where it writes them in
+    // js-eng.
+    Script script = Script::cast(function->shared().script());
+    if (!script.origin_options().IsEmbedderCore() ||
+        ScriptSourceDialect(script) != SourceDialect::kJsEng) {
+      return name;
+    }
   }
   SourceDialect source_dialect = SourceDialectOfCaller(isolate);
   if (source_dialect == SourceDialect::kJsEng) return name;
   Handle<String> string =
       isolate->factory()->InternalizeString(Handle<String>::cast(name));
-  // Builtin names are canonical names or other names, never custom keys or
-  // dialect spellings, which map to collisions.
+  // Names other than canonical ones show as they are. Custom keys and dialect
+  // spellings, which builtins never have as names, map to collisions.
   Object spelling;
   if (IsCustomKey(*string) ||
       !Lookup(isolate, source_dialect, TableKind::kToString, string,
@@ -1246,6 +1285,210 @@ Handle<String> SourceDialectOptionKey(Isolate* isolate,
       SourceDialectResolveKey(isolate, options, spelling, source_dialect));
 }
 
+Handle<String> SourceDialectImportName(Isolate* isolate,
+                                       Handle<Module> requested_module,
+                                       Handle<String> name,
+                                       SourceDialect source_dialect) {
+  if (source_dialect == SourceDialect::kJsEng) return name;
+  name = isolate->factory()->InternalizeString(name);
+  WrittenKey key;
+  if (!LookupWrittenKey(isolate, name, source_dialect, &key)) return name;
+  // The parser converted these, wherever they are imported from (see
+  // Parser::kModuleExportNameCategories).
+  if (key.categories & (kCoreIdentifierModule | kCoreIdentifierProtocol)) {
+    return name;
+  }
+  return IsCoreExport(isolate, requested_module, key) ? key.core_key : name;
+}
+
+Handle<String> SourceDialectWrapperParameter(Isolate* isolate,
+                                             Handle<String> name,
+                                             SourceDialect source_dialect) {
+  if (source_dialect == SourceDialect::kJsEng) return name;
+  CoreIdentifierIndex index =
+      CanonicalNameIndex(isolate, String::Flatten(isolate, name));
+  if (index == kNoCoreIdentifier ||
+      (CoreIdentifierCategories(index) & kCoreIdentifierWrapperParameter) ==
+          0) {
+    return name;
+  }
+  return InternalizeSpelling(
+      isolate, SourceDialectCoreIdentifierSpelling(source_dialect, index));
+}
+
+namespace {
+
+// Returns the source dialect of the code that called the embedder's API: that
+// of the topmost frame of JavaScript that is not the embedder's own. Returns
+// js-eng without such a frame.
+SourceDialect SourceDialectOfEmbedderCaller(Isolate* isolate) {
+  if (Protectors::IsJsEngOnlyIntact(isolate)) return SourceDialect::kJsEng;
+  for (DebuggableStackFrameIterator it(isolate); !it.done(); it.Advance()) {
+    if (!it.is_javascript()) return SourceDialect::kJsEng;
+    // The last summary is the topmost function: optimized frames have one for
+    // each inlined function.
+    std::vector<FrameSummary> summaries;
+    it.frame()->Summarize(&summaries);
+    for (auto summary = summaries.rbegin(); summary != summaries.rend();
+         ++summary) {
+      Object object = *summary->script();
+      if (!object.IsScript()) continue;
+      Script script = Script::cast(object);
+      if (!script.IsUserJavaScript() ||
+          script.origin_options().IsEmbedderCore()) {
+        continue;
+      }
+      return ScriptSourceDialect(script);
+    }
+  }
+  return SourceDialect::kJsEng;
+}
+
+// What SourceDialectEmbedderOptions does with a key of the options object.
+enum class OptionKeyAction {
+  kKeep,
+  // Takes the canonical name of the core identifier it spells.
+  kCanonicalize,
+  kDrop,
+};
+
+// Returns what to do with |key|, a string key that |options| has or inherits,
+// for a caller in |source_dialect|. Sets |*index| for kCanonicalize.
+OptionKeyAction ActionForOptionKey(Isolate* isolate, Handle<Object> options,
+                                   Handle<String> key,
+                                   SourceDialect source_dialect,
+                                   CoreIdentifierIndex* index) {
+  key = isolate->factory()->InternalizeString(key);
+  Object value;
+  if (!Lookup(isolate, source_dialect, TableKind::kToString, key, &value)) {
+    return OptionKeyAction::kKeep;
+  }
+  // A custom name of some dialect. js-eng code has no use for it, and listing
+  // it there can throw.
+  if (IsCustomKey(*key)) return OptionKeyAction::kDrop;
+  const bool is_spelling = value.IsSmi();
+  *index = is_spelling
+               ? static_cast<CoreIdentifierIndex>(Smi::ToInt(value))
+               : CanonicalNameIndex(isolate, key);
+  if (IsCoreOn(isolate, options, *index, source_dialect)) {
+    return OptionKeyAction::kKeep;
+  }
+  return is_spelling ? OptionKeyAction::kCanonicalize : OptionKeyAction::kDrop;
+}
+
+}  // namespace
+
+MaybeHandle<JSReceiver> SourceDialectEmbedderOptions(
+    Isolate* isolate, Handle<JSReceiver> options) {
+  const SourceDialect source_dialect = SourceDialectOfEmbedderCaller(isolate);
+  if (source_dialect == SourceDialect::kJsEng) return options;
+
+  struct Property {
+    Handle<Object> key;
+    Handle<Object> result_key;
+    bool is_own;
+  };
+  std::vector<Property> properties;
+  std::unordered_set<CoreIdentifierIndex> canonicalized;
+  bool changed = false;
+
+  Handle<FixedArray> own_keys;
+  ASSIGN_RETURN_ON_EXCEPTION(
+      isolate, own_keys,
+      KeyAccumulator::GetKeys(isolate, options, KeyCollectionMode::kOwnOnly,
+                              ALL_PROPERTIES,
+                              GetKeysConversion::kConvertToString),
+      JSReceiver);
+  for (int i = 0; i < own_keys->length(); i++) {
+    Handle<Object> key(own_keys->get(i), isolate);
+    Handle<Object> result_key = key;
+    if (key->IsString()) {
+      CoreIdentifierIndex index;
+      switch (ActionForOptionKey(isolate, options, Handle<String>::cast(key),
+                                 source_dialect, &index)) {
+        case OptionKeyAction::kKeep:
+          break;
+        case OptionKeyAction::kCanonicalize:
+          changed = true;
+          canonicalized.insert(index);
+          result_key =
+              InternalizeSpelling(isolate, CoreIdentifierCanonicalName(index));
+          break;
+        case OptionKeyAction::kDrop:
+          changed = true;
+          continue;
+      }
+    }
+    properties.push_back({key, result_key, true});
+  }
+
+  // The spellings that the object inherits from objects other than builtins.
+  PrototypeIterator iter(isolate, options, kStartAtReceiver);
+  while (true) {
+    if (!iter.AdvanceFollowingProxies()) return MaybeHandle<JSReceiver>();
+    if (iter.IsAtEnd()) break;
+    Handle<JSReceiver> holder = PrototypeIterator::GetCurrent<JSReceiver>(iter);
+    if (!IsBuiltinObject(isolate, holder)) {
+      Handle<FixedArray> keys;
+      ASSIGN_RETURN_ON_EXCEPTION(
+          isolate, keys,
+          KeyAccumulator::GetKeys(isolate, holder, KeyCollectionMode::kOwnOnly,
+                                  SKIP_SYMBOLS,
+                                  GetKeysConversion::kConvertToString),
+          JSReceiver);
+      for (int i = 0; i < keys->length(); i++) {
+        Handle<String> key(String::cast(keys->get(i)), isolate);
+        CoreIdentifierIndex index;
+        if (ActionForOptionKey(isolate, options, key, source_dialect, &index) !=
+                OptionKeyAction::kCanonicalize ||
+            !canonicalized.insert(index).second) {
+          continue;
+        }
+        changed = true;
+        properties.push_back(
+            {key,
+             InternalizeSpelling(isolate, CoreIdentifierCanonicalName(index)),
+             false});
+      }
+    }
+  }
+  if (!changed) return options;
+
+  Handle<HeapObject> prototype;
+  ASSIGN_RETURN_ON_EXCEPTION(isolate, prototype,
+                             JSReceiver::GetPrototype(isolate, options),
+                             JSReceiver);
+  Handle<JSObject> result;
+  ASSIGN_RETURN_ON_EXCEPTION(isolate, result,
+                             JSObject::ObjectCreate(isolate, prototype),
+                             JSReceiver);
+  for (const Property& property : properties) {
+    PropertyKey key(isolate, property.key);
+    PropertyAttributes attributes = DONT_ENUM;
+    if (property.is_own) {
+      LookupIterator own(isolate, options, key, options, LookupIterator::OWN);
+      Maybe<PropertyAttributes> maybe = JSReceiver::GetPropertyAttributes(&own);
+      MAYBE_RETURN(maybe, MaybeHandle<JSReceiver>());
+      // A getter deleted it.
+      if (maybe.FromJust() == ABSENT) continue;
+      attributes =
+          static_cast<PropertyAttributes>(maybe.FromJust() & DONT_ENUM);
+    }
+    LookupIterator it(isolate, options, key, options);
+    Handle<Object> value;
+    ASSIGN_RETURN_ON_EXCEPTION(isolate, value, Object::GetProperty(&it),
+                               JSReceiver);
+    LookupIterator target(isolate, result,
+                          PropertyKey(isolate, property.result_key), result,
+                          LookupIterator::OWN);
+    RETURN_ON_EXCEPTION(isolate,
+                        JSObject::DefineOwnPropertyIgnoreAttributes(
+                            &target, value, attributes),
+                        JSReceiver);
+  }
+  return result;
+}
+
 Handle<String> SourceDialectPlainKey(Isolate* isolate, Handle<String> key) {
   if (!IsCustomKey(*key)) return key;
   // The rest of a custom key is a canonical name, in ASCII.
@@ -1279,7 +1522,8 @@ bool SourceDialectIsCollidableKey(Isolate* isolate, Handle<JSReceiver> object,
     if (Lookup(isolate, source_dialect, TableKind::kToString, key, &value) &&
         value.IsSmi() &&
         IsCoreOn(isolate, object,
-                 static_cast<CoreIdentifierIndex>(Smi::ToInt(value)))) {
+                 static_cast<CoreIdentifierIndex>(Smi::ToInt(value)),
+                 source_dialect)) {
       return true;
     }
   }
@@ -1412,7 +1656,9 @@ Maybe<bool> SourceDialectCheckAccess(Isolate* isolate,
       }
     }
   }
-  if (!found || !IsCoreOn(isolate, lookup_start, index)) return Just(true);
+  if (!found || !IsCoreOn(isolate, lookup_start, index, reader)) {
+    return Just(true);
+  }
   if (!collides) return Just(false);
   ThrowCollision(isolate, reader, index);
   return Nothing<bool>();

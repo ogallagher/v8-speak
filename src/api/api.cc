@@ -198,7 +198,8 @@ static ScriptOrigin GetScriptOriginForScript(i::Isolate* i_isolate,
       Utils::ToLocal(source_map_url), options.IsOpaque(), is_wasm,
       options.IsModule(), Utils::ToLocal(host_defined_options),
       Utils::ToLocal(i_isolate->factory()->InternalizeUtf8String(
-          i::SourceDialectName(script->default_source_dialect()))));
+          i::SourceDialectName(script->default_source_dialect()))),
+      options.IsEmbedderCore());
   return origin;
 }
 
@@ -2619,6 +2620,19 @@ Local<Module> Module::CreateSyntheticModule(
           i_module_name, i_export_names, evaluation_steps)));
 }
 
+void Module::MarkSourceDialectCore() {
+  i::Handle<i::Module> self = Utils::OpenHandle(this);
+  if (!Utils::ApiCheck(self->IsSyntheticModule(),
+                       "v8::Module::MarkSourceDialectCore",
+                       "Only a SyntheticModule can be marked as core") ||
+      !Utils::ApiCheck(self->status() == i::Module::kUnlinked,
+                       "v8::Module::MarkSourceDialectCore",
+                       "The module is already instantiated")) {
+    return;
+  }
+  i::SyntheticModule::cast(*self).set_source_dialect_core(1);
+}
+
 Maybe<bool> Module::SetSyntheticModuleExport(Isolate* v8_isolate,
                                              Local<String> export_name,
                                              Local<v8::Value> export_value) {
@@ -4834,6 +4848,17 @@ void v8::Object::MarkSourceDialectCore() {
   ENTER_V8_NO_SCRIPT_NO_EXCEPTION(i_isolate);
   i::HandleScope scope(i_isolate);
   i::SourceDialectMarkCore(i_isolate, i::Handle<i::JSObject>::cast(self));
+}
+
+MaybeLocal<v8::Object> v8::Object::SourceDialectOptions(
+    Local<v8::Context> context) {
+  PREPARE_FOR_EXECUTION(context, Object, SourceDialectOptions, Object);
+  auto self = Utils::OpenHandle(this);
+  Local<Object> result;
+  has_pending_exception = !ToLocal<Object>(
+      i::SourceDialectEmbedderOptions(i_isolate, self), &result);
+  RETURN_ON_FAILED_EXECUTION(Object);
+  RETURN_ESCAPED(result);
 }
 
 MaybeLocal<Value> v8::Object::Get(Local<v8::Context> context,

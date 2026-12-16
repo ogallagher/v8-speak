@@ -29,13 +29,15 @@ class ScriptOriginOptions {
  public:
   V8_INLINE ScriptOriginOptions(bool is_shared_cross_origin = false,
                                 bool is_opaque = false, bool is_wasm = false,
-                                bool is_module = false)
+                                bool is_module = false,
+                                bool is_embedder_core = false)
       : flags_((is_shared_cross_origin ? kIsSharedCrossOrigin : 0) |
                (is_wasm ? kIsWasm : 0) | (is_opaque ? kIsOpaque : 0) |
-               (is_module ? kIsModule : 0)) {}
+               (is_module ? kIsModule : 0) |
+               (is_embedder_core ? kIsEmbedderCore : 0)) {}
   V8_INLINE ScriptOriginOptions(int flags)
-      : flags_(flags &
-               (kIsSharedCrossOrigin | kIsOpaque | kIsWasm | kIsModule)) {}
+      : flags_(flags & (kIsSharedCrossOrigin | kIsOpaque | kIsWasm | kIsModule |
+                        kIsEmbedderCore)) {}
 
   bool IsSharedCrossOrigin() const {
     return (flags_ & kIsSharedCrossOrigin) != 0;
@@ -43,6 +45,7 @@ class ScriptOriginOptions {
   bool IsOpaque() const { return (flags_ & kIsOpaque) != 0; }
   bool IsWasm() const { return (flags_ & kIsWasm) != 0; }
   bool IsModule() const { return (flags_ & kIsModule) != 0; }
+  bool IsEmbedderCore() const { return (flags_ & kIsEmbedderCore) != 0; }
 
   int Flags() const { return flags_; }
 
@@ -51,7 +54,8 @@ class ScriptOriginOptions {
     kIsSharedCrossOrigin = 1,
     kIsOpaque = 1 << 1,
     kIsWasm = 1 << 2,
-    kIsModule = 1 << 3
+    kIsModule = 1 << 3,
+    kIsEmbedderCore = 1 << 4
   };
   const int flags_;
 };
@@ -70,13 +74,14 @@ class V8_EXPORT ScriptOrigin {
                          bool resource_is_opaque = false, bool is_wasm = false,
                          bool is_module = false,
                          Local<Data> host_defined_options = Local<Data>(),
-                         Local<String> default_source_dialect = Local<String>())
+                         Local<String> default_source_dialect = Local<String>(),
+                         bool is_embedder_core = false)
       : v8_isolate_(isolate),
         resource_name_(resource_name),
         resource_line_offset_(resource_line_offset),
         resource_column_offset_(resource_column_offset),
         options_(resource_is_shared_cross_origin, resource_is_opaque, is_wasm,
-                 is_module),
+                 is_module, is_embedder_core),
         script_id_(script_id),
         source_map_url_(source_map_url),
         host_defined_options_(host_defined_options),
@@ -90,6 +95,13 @@ class V8_EXPORT ScriptOrigin {
   V8_INLINE int ScriptId() const;
   V8_INLINE Local<Value> SourceMapUrl() const;
   V8_INLINE Local<Data> GetHostDefinedOptions() const;
+  /**
+   * The flags of the script. Options().IsEmbedderCore() tells whether the
+   * script is part of the embedder: it implements the embedder's own API, like
+   * the scripts of a standard library. To code in other source dialects it is
+   * then not a caller (see Object::SourceDialectOptions), and the names of its
+   * functions show in the reader's spelling, as those of builtin functions do.
+   */
   V8_INLINE ScriptOriginOptions Options() const { return options_; }
 
   /**

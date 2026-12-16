@@ -26,7 +26,9 @@ Spellings are UTF-8 in the lists and in the generated tables.
 An embedder's DIR holds the same kinds of files: identifiers-eng.txt, whose
 "# global" section lists the embedder's globals, one identifiers-<dialect>.txt
 for each dialect it has spellings for, and optionally categories.txt, which
-makes names that V8 already lists core as globals too ("global, name" lines).
+makes names that V8 already lists core as globals too ("global, name" lines),
+and names of either list parameters of the functions that the embedder wraps
+around source, such as a CommonJS module's ("wrapper, name" lines).
 """
 
 import argparse
@@ -95,6 +97,7 @@ CATEGORY_FLAGS = {
 # categories.txt.
 EMBEDDER_CATEGORY_FLAGS = {
     "global": "v8::EmbedderIdentifiers::kGlobal",
+    "wrapper": "v8::EmbedderIdentifiers::kWrapperParameter",
 }
 EMBEDDER_NO_CATEGORY = "v8::EmbedderIdentifiers::kProperty"
 
@@ -316,6 +319,9 @@ def generate_category_lines(canonical_names, categories):
       "  kCoreIdentifierFunction = 1 << 3,",
       "  // A module export name that the language defines.",
       "  kCoreIdentifierModule = 1 << 4,",
+      "  // A parameter of the functions that the embedder wraps around source.",
+      "  // Only embedders give names this category.",
+      "  kCoreIdentifierWrapperParameter = 1 << 5,",
       "};",
       "",
       "constexpr uint8_t kBuiltinCoreIdentifierCategories[] = {",
@@ -583,21 +589,33 @@ def collect_embedder_vocabulary(root_dir, embedder_dir):
                        "dialect\n")
 
   builtin_categories = {}
+  builtin_keyword_names = core_name_keywords(root_dir, builtin_names)
   categories_path = embedder_dir / Path(CATEGORIES_PATH).name
   if categories_path.exists():
     for category, name in read_entries(categories_path):
       if category not in EMBEDDER_CATEGORY_FLAGS:
         raise VocabularyError(f"{categories_path}: embedders cannot give the "
                               f"category '{category}'")
-      if name not in builtin_indices[CANONICAL_DIALECT]:
+      if name in keyword_names or name in builtin_keyword_names:
+        raise VocabularyError(f"{categories_path}: '{name}' is a keyword, so "
+                              "it cannot name a global or a parameter")
+      if name in categories and category == "global":
         raise VocabularyError(
             f"{categories_path}: '{name}' is not one of V8's names; list the "
             f"embedder's own globals under \"{GLOBAL_SECTION}\" in "
             f"{canonical_path.name}")
-      if category in builtin_categories.setdefault(name, []):
+      if name in categories:
+        name_categories = categories[name]
+      elif name in builtin_indices[CANONICAL_DIALECT]:
+        name_categories = builtin_categories.setdefault(name, [])
+      else:
+        raise VocabularyError(
+            f"{categories_path}: '{name}' is neither one of V8's names nor in "
+            f"{canonical_path.name}")
+      if category in name_categories:
         raise VocabularyError(f"{categories_path}: duplicate '{category}, "
                               f"{name}'")
-      builtin_categories[name].append(category)
+      name_categories.append(category)
   return canonical_names, spellings, categories, builtin_categories
 
 

@@ -95,7 +95,7 @@ Names that the parser can place are converted when the script is parsed. [src/pa
 
 - bindings: references that resolve to the global scope, and script-level declarations, use the names of builtin globals; locals, parameters, module bindings and labels are as written. The dialect spellings of `arguments` and `eval` are always the canonical names, since they have syntactic meaning.
 - property keys: language protocol names (`then`, `next`, `value`, descriptor fields, Proxy traps, ...) in every property position: member access, object and class literal keys, destructuring keys and constant string keys (`o['valor']`, `'valor' in o`, `{['valor']: 1}`). A constant string key in brackets is the same key as without brackets, and stays a computed key (`['constructor']() {}` is a method). Object and class literal keys also convert `Object.prototype` names (`aCadena() {}`), and static class keys the properties of functions (`static nombre() {}`).
-- module export names are as written, except `default` and language protocol names, since they are keys of namespace objects. A namespace has its default export under the dialect's spelling of `default` (`espacio.defecto`).
+- module export names are as written, except `default` and language protocol names, since they are keys of namespace objects. A namespace has its default export under the dialect's spelling of `default` (`espacio.defecto`). The exports of [modules that an embedder marks](#embedder-modules) are core too, which is known when modules are linked.
 - user function names are as written (`función argumentos() {}` is named `argumentos`).
 
 ### Names resolved at runtime
@@ -156,9 +156,9 @@ An embedder can mark one of its own objects as core with `v8::Object::MarkSource
 
 ### Embedder vocabulary
 
-An embedder can also give V8 a vocabulary of its own, the names of its globals and of its objects' properties, with `v8::V8::SetEmbedderIdentifiers()`, which it calls once, before `v8::V8::Initialize()`. Its words are core in two places: its globals in bindings that resolve to the global scope and on the global object, and all of its words on marked objects that have the property. So where an embedder lists `process` and `argv`, spelled `proceso` and `argumentosLínea` in js-spa, marks its process object and defines it as a global, js-spa code reads `proceso.argumentosLínea`. Everywhere else, V8's own objects included, the words are ordinary names. V8's core identifiers keep V8's spellings on marked objects, and the embedder can make one of them a global too, such as `module`. A dialect that the embedder has no spellings for uses its canonical names.
+An embedder can also give V8 a vocabulary of its own, the names of its globals and of its objects' properties, with `v8::V8::SetEmbedderIdentifiers()`, which it calls once, before `v8::V8::Initialize()`. Its words are core in these places: its globals in bindings that resolve to the global scope and on the global object, all of its words on marked objects that have the property and as exports of [marked modules](#embedder-modules), and its wrapper parameters in [functions wrapped around source](#embedder-apis). So where an embedder lists `process` and `argv`, spelled `proceso` and `argumentosLínea` in js-spa, marks its process object and defines it as a global, js-spa code reads `proceso.argumentosLínea`. Everywhere else, V8's own objects included, the words are ordinary names. V8's core identifiers keep V8's spellings on marked objects, and the embedder can make one of them a global too, such as `module`. A dialect that the embedder has no spellings for uses its canonical names.
 
-The generator makes the vocabulary from lists in the embedder's source tree, in the format of V8's own: `identifiers-eng.txt` with the canonical names, where the `# global` section lists the globals, an `identifiers-<dialect>.txt` per dialect, and optionally `categories.txt`, whose `global, <name>` lines make V8's identifiers globals too. [test/mjsunit/speak/embedder/](test/mjsunit/speak/embedder/) is an example, which d8-speak registers with `--test-embedder-identifiers`.
+The generator makes the vocabulary from lists in the embedder's source tree, in the format of V8's own: `identifiers-eng.txt` with the canonical names, where the `# global` section lists the globals, an `identifiers-<dialect>.txt` per dialect, and optionally `categories.txt`, whose `global, <name>` lines make V8's identifiers globals too, and whose `wrapper, <name>` lines make identifiers of either list wrapper parameters. [test/mjsunit/speak/embedder/](test/mjsunit/speak/embedder/) is an example, which d8-speak registers with `--test-embedder-identifiers`.
 
 ```shell
 python3 tools/gen-keywords/gen-identifiers-gen-h.py --embedder <lists directory> --output <header>
@@ -173,6 +173,22 @@ The header defines `embedder_identifiers::kEmbedderIdentifiers`. The rules for V
 Spellings are at most 64 bytes of UTF-8. Regenerate the header after updating V8, whose lists may have changed: V8 checks the same rules at registration, and aborts if one is broken.
 
 Code caches made with another vocabulary are rejected. A custom startup snapshot in which dialect code ran, or objects were marked, must be loaded with the vocabulary it was made with.
+
+### Embedder modules
+
+An embedder can mark a synthetic module as core with `v8::Module::MarkSourceDialectCore()`, before it is instantiated, such as the modules of a standard library. Each dialect then imports the module's exports, and reads them from its namespace object, by its own spellings: where `fs` is marked and the embedder lists `readFile` as `leeArchivo`, js-spa code writes `importa { leeArchivo } desde 'fs'`. As on marked objects, the canonical name is a custom name there, so js-spa `importa { readFile } desde 'fs'` is a `SyntaxError`.
+
+The same names are core where another module reexports a marked module with `export *`. Names that a module exports itself are as written: js-spa `exporta { leeArchivo } desde 'fs'` imports `readFile`, and exports `leeArchivo` to every dialect. Where a module exports both a core name, through `export *`, and the dialect's spelling of it as a name of its own, both are as written in that dialect.
+
+The mark covers the export names. Objects that the module exports, its default export included, are marked separately.
+
+### Embedder APIs
+
+Embedders write much of their API in js-eng scripts of their own. The last argument of `v8::ScriptOrigin`, `is_embedder_core`, tells V8 that a script is one of those. The names of its functions then show in the reader's spelling, like those of builtin functions (`fs.leeArchivo.nombre` is `'leeArchivo'`), if the functions have the native `name` property: one that the script redefines shows as stored.
+
+V8 cannot know which of an API's arguments are options, so the embedder converts those with `v8::Object::SourceDialectOptions()` while the call is running. It finds the dialect of the topmost JavaScript frame that is not the embedder's own, and returns an object that js-eng code can read by canonical names: for js-spa `{codificación: 'utf8'}`, where the embedder lists `encoding`, one with `encoding`. As for V8's own options, only the caller's spelling counts, so an own property written `encoding` in js-spa is left out. An object whose keys need no change, and any object from js-eng code, is returned itself. Options objects inside it are converted separately.
+
+A function that the embedder wraps around source with `v8::ScriptCompiler::CompileFunction()`, such as a CommonJS module, has parameters that the source does not declare. Where the embedder lists their names as wrapper parameters (`EmbedderIdentifiers::kWrapperParameter`), it passes the canonical names, and the source refers to them by its dialect's spellings: js-spa code calls `requiere('fs')`, and `require` is not bound.
 
 # Compile
 

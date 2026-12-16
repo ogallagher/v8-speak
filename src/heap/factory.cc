@@ -3009,6 +3009,7 @@ Handle<SyntheticModule> Factory::NewSyntheticModule(
   module.set_export_names(*export_names);
   module.set_exports(*exports);
   module.set_evaluation_steps(*evaluation_steps_foreign);
+  module.set_source_dialect_core(0);
   return handle(module, isolate());
 }
 

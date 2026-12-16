@@ -18,12 +18,22 @@ namespace v8 {
  * to the tables and the strings, which must outlive it.
  */
 struct EmbedderIdentifiers {
-  /** Where an identifier is core, besides on marked objects. */
+  /**
+   * Where an identifier is core, besides on marked objects and as an export of
+   * marked modules (see Module::MarkSourceDialectCore).
+   */
   enum Category : uint8_t {
     /** Nowhere else. */
     kProperty = 0,
     /** In bindings of the global scope, and on the global object. */
     kGlobal = 1 << 0,
+    /**
+     * As a parameter of functions that the embedder compiles from a body with
+     * ScriptCompiler::CompileFunction, such as a module wrapper's. The
+     * embedder passes the canonical name, and the body's code refers to the
+     * parameter by its dialect's spelling.
+     */
+    kWrapperParameter = 1 << 1,
   };
 
   struct Identifier {

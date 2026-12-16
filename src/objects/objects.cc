@@ -6771,7 +6771,10 @@ Handle<PropertyCell> PropertyCell::InvalidateAndReplaceEntry(
     PropertyDetails new_details, Handle<Object> new_value) {
   Handle<PropertyCell> cell(dictionary->CellAt(entry), isolate);
   Handle<Name> name(cell->name(), isolate);
-  DCHECK(cell->property_details().IsConfigurable());
+  // Cells of non-configurable properties are replaced only when a key that
+  // collides with the name in another source dialect is added.
+  DCHECK(cell->property_details().IsConfigurable() ||
+         !Protectors::IsJsEngOnlyIntact(isolate));
   DCHECK(!cell->value().IsTheHole(isolate));
 
   // Swap with a new property cell.

@@ -140,6 +140,27 @@ inline const AstRawString* SourceDialectViewName(
       base::VectorOf(chars.data(), chars.size()));
 }
 
+// See SourceDialectWrapperParameter in src/parsing/source-dialect-view.h.
+inline const AstRawString* SourceDialectWrapperParameterName(
+    AstValueFactory* ast_value_factory, SourceDialect source_dialect,
+    const AstRawString* name) {
+  // Canonical names are ASCII.
+  if (source_dialect == SourceDialect::kJsEng || !name->is_one_byte()) {
+    return name;
+  }
+  CoreIdentifierIndex index = SourceDialectLookupCoreIdentifier(
+      SourceDialect::kJsEng, reinterpret_cast<const char*>(name->raw_data()),
+      name->length());
+  if (index == kNoCoreIdentifier ||
+      (CoreIdentifierCategories(index) & kCoreIdentifierWrapperParameter) ==
+          0) {
+    return name;
+  }
+  return SourceDialectNames::InternalizeSpelling(
+      ast_value_factory,
+      SourceDialectCoreIdentifierSpelling(source_dialect, index));
+}
+
 }  // namespace internal
 }  // namespace v8
 

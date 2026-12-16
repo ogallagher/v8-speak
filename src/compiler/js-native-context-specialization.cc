@@ -1154,21 +1154,19 @@ Reduction JSNativeContextSpecialization::ReduceGlobalAccess(
   }
 
   if (access_mode == AccessMode::kLoad || access_mode == AccessMode::kHas) {
+    // Always record a code dependency on the cell. A property that is not
+    // configurable cannot be deleted or become an accessor property, but its
+    // cell is replaced when a key that collides with its name in another
+    // source dialect is added (see SourceDialectNoteGlobalKey).
+    dependencies()->DependOnGlobalProperty(property_cell);
+
     // Load from non-configurable, read-only data property on the global
-    // object can be constant-folded, even without deoptimization support.
+    // object can be constant-folded.
     if (!property_details.IsConfigurable() && property_details.IsReadOnly()) {
       value = access_mode == AccessMode::kHas
                   ? jsgraph()->TrueConstant()
                   : jsgraph()->Constant(property_cell_value, broker());
     } else {
-      // Record a code dependency on the cell if we can benefit from the
-      // additional feedback, or the global property is configurable (i.e.
-      // can be deleted or reconfigured to an accessor property).
-      if (property_details.cell_type() != PropertyCellType::kMutable ||
-          property_details.IsConfigurable()) {
-        dependencies()->DependOnGlobalProperty(property_cell);
-      }
-
       // Load from constant/undefined global property can be constant-folded.
       if (property_details.cell_type() == PropertyCellType::kConstant ||
           property_details.cell_type() == PropertyCellType::kUndefined) {

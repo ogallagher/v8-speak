@@ -448,6 +448,62 @@ Maybe<bool> JSModuleNamespace::DefineOwnProperty(
   return Just(true);
 }
 
+bool Module::HasExportName(Isolate* isolate, Handle<String> name,
+                           bool only_core) const {
+  DisallowGarbageCollection no_gc;
+  DCHECK_GE(status(), kPreLinking);
+
+  // The modules that export the name as far as their own exports go: this one,
+  // and those that are reachable through star exports.
+  Zone zone(isolate->allocator(), ZONE_NAME);
+  const size_t bucket_count = 2;
+  ZoneUnorderedSet<Module, Module::Hash> visited(&zone, bucket_count);
+  ZoneVector<Module> worklist(&zone);
+  visited.insert(*this);
+  worklist.push_back(*this);
+
+  ReadOnlyRoots roots(isolate);
+  const bool is_default = name->Equals(roots.default_string());
+  do {
+    Module current = worklist.back();
+    worklist.pop_back();
+    const bool in_table = !current.exports().Lookup(name).IsTheHole(roots);
+    if (current.IsSyntheticModule()) {
+      if (in_table && (!only_core || SyntheticModule::cast(current)
+                                             .source_dialect_core() != 0)) {
+        return true;
+      }
+      continue;
+    }
+    // The table of a SourceTextModule also holds star exports that were
+    // resolved earlier.
+    SourceTextModule module = SourceTextModule::cast(current);
+    if (in_table) {
+      if (!only_core) return true;
+      if (module.HasOwnExportName(*name)) continue;
+    }
+    // Star exports leave out the default export.
+    if (is_default) continue;
+    FixedArray special_exports = module.info().special_exports();
+    for (int i = 0, n = special_exports.length(); i < n; ++i) {
+      SourceTextModuleInfoEntry entry =
+          SourceTextModuleInfoEntry::cast(special_exports.get(i));
+      if (!entry.export_name().IsUndefined(roots)) continue;  // Indirect export.
+      Module requested = Module::cast(
+          module.requested_modules().get(entry.module_request()));
+      if (visited.insert(requested).second) worklist.push_back(requested);
+    }
+  } while (!worklist.empty());
+
+  return false;
+}
+
+bool Module::IsSourceDialectCoreExport(Isolate* isolate, Handle<String> name,
+                                       Handle<String> spelling) const {
+  if (!HasExportName(isolate, name, true)) return false;
+  return name->Equals(*spelling) || !HasExportName(isolate, spelling, false);
+}
+
 bool Module::IsGraphAsync(Isolate* isolate) const {
   DisallowGarbageCollection no_gc;
 

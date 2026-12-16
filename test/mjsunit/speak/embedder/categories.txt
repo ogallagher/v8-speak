@@ -1,2 +1,6 @@
 # V8's own core identifiers that the test embedder also uses as globals.
 global, module
+
+# Parameters of the test embedder's module wrapper.
+wrapper, require
+wrapper, module

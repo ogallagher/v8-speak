@@ -85,6 +85,16 @@ class Module : public TorqueGeneratedModule<Module, HeapObject> {
   static Handle<JSModuleNamespace> GetModuleNamespace(Isolate* isolate,
                                                       Handle<Module> module);
 
+  // Returns whether this module's export |name|, a canonical core identifier
+  // name, is core for a source dialect that spells it |spelling|: whether it
+  // is the export of a module that the embedder marked as core, this one or
+  // one that this one reexports with export *. Names that a module exports
+  // itself are as written, so a name is not core if user code exports it, or
+  // where the module also has an export named |spelling|. The module must have
+  // its export names (its status is kPreLinking or later).
+  bool IsSourceDialectCoreExport(Isolate* isolate, Handle<String> name,
+                                 Handle<String> spelling) const;
+
   using BodyDescriptor =
       FixedBodyDescriptor<kExportsOffset, kHeaderSize, kHeaderSize>;
 
@@ -120,6 +130,11 @@ class Module : public TorqueGeneratedModule<Module, HeapObject> {
   // This is used when instantiation fails.
   static void Reset(Isolate* isolate, Handle<Module> module);
   static void ResetGraph(Isolate* isolate, Handle<Module> module);
+
+  // For IsSourceDialectCoreExport. Whether this module exports |name|, in any
+  // way, or, with |only_core|, as a core export.
+  bool HasExportName(Isolate* isolate, Handle<String> name,
+                     bool only_core) const;
 
   // To set status to kErrored, RecordError should be used.
   void SetStatus(Status status);

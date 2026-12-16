@@ -12,6 +12,8 @@
 #include "src/diagnostics/code-tracer.h"
 #include "src/execution/isolate-utils.h"
 #include "src/objects/shared-function-info-inl.h"
+#include "src/parsing/parse-info.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/strings/string-builder-inl.h"
 
 namespace v8 {
@@ -440,10 +442,13 @@ Handle<Object> SharedFunctionInfo::GetSourceCodeHarmony(
   builder.AppendCharacter('(');
   Handle<FixedArray> args(Script::cast(shared->script()).wrapped_arguments(),
                           isolate);
+  const SourceDialect source_dialect =
+      ScriptSourceDialect(Script::cast(shared->script()));
   int argc = args->length();
   for (int i = 0; i < argc; i++) {
     if (i > 0) builder.AppendCStringLiteral(", ");
-    builder.AppendString(Handle<String>(String::cast(args->get(i)), isolate));
+    builder.AppendString(SourceDialectWrapperParameter(
+        isolate, handle(String::cast(args->get(i)), isolate), source_dialect));
   }
   builder.AppendCStringLiteral(") {\n");
   builder.AppendString(source);

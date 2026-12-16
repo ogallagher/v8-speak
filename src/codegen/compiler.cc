@@ -400,6 +400,7 @@ ScriptOriginOptions OriginOptionsForEval(
   bool is_shared_cross_origin =
       parsing_while_debugging == ParsingWhileDebugging::kYes;
   bool is_opaque = false;
+  bool is_embedder_core = false;
   if (script.IsScript()) {
     auto script_origin_options = Script::cast(script).origin_options();
     if (script_origin_options.IsSharedCrossOrigin()) {
@@ -408,8 +409,10 @@ ScriptOriginOptions OriginOptionsForEval(
     if (script_origin_options.IsOpaque()) {
       is_opaque = true;
     }
+    is_embedder_core = script_origin_options.IsEmbedderCore();
   }
-  return ScriptOriginOptions(is_shared_cross_origin, is_opaque);
+  return ScriptOriginOptions(is_shared_cross_origin, is_opaque, false, false,
+                             is_embedder_core);
 }
 
 }  // namespace

@@ -419,6 +419,35 @@ class V8_EXPORT Object : public Value {
   void MarkSourceDialectCore();
 
   /**
+   * Returns this object, an options object that an embedder's API received, as
+   * js-eng code can read it: with the canonical names of V8's core identifiers
+   * and of the embedder's (see V8::SetEmbedderIdentifiers) in place of the
+   * caller's spellings. For embedder code that reads options by their
+   * canonical names.
+   *
+   * The caller is the code of the topmost JavaScript frame whose script is not
+   * part of the embedder (ScriptOriginOptions::IsEmbedderCore), so call this
+   * while the API call is running, not from a later task. Without such a frame
+   * the caller counts as js-eng.
+   *
+   * Returns the object itself to a js-eng caller, and where none of its keys
+   * need to change. Otherwise returns a new object with the same prototype and
+   * the same own properties, read once, except that
+   *  - the caller's spelling of a core identifier becomes its canonical name.
+   *    A spelling that the object inherits becomes an own property that is not
+   *    enumerable.
+   *  - a canonical name that the caller's dialect spells differently is left
+   *    out. As for V8's own options, only the caller's spelling counts.
+   * Names that are core on the object itself keep their keys, such as those of
+   * an object that the embedder marked.
+   *
+   * Options objects inside this one are converted separately. Returns an empty
+   * handle if reading the object throws.
+   */
+  V8_WARN_UNUSED_RESULT MaybeLocal<Object> SourceDialectOptions(
+      Local<Context> context);
+
+  /**
    * Returns an array containing the names of the enumerable properties
    * of this object, including properties from prototype objects.  The
    * array returned by this method contains the same values as would

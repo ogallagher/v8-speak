@@ -181,6 +181,10 @@ class SourceTextModule
   static V8_WARN_UNUSED_RESULT bool RunInitializationCode(
       Isolate* isolate, Handle<SourceTextModule> module);
 
+  // Returns whether the module's source exports |name| itself, rather than
+  // through a star export.
+  bool HasOwnExportName(String name) const;
+
   static void FetchStarExports(Isolate* isolate,
                                Handle<SourceTextModule> module, Zone* zone,
                                UnorderedModuleSet* visited);

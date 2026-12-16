@@ -56,15 +56,31 @@ void CheckNotBuiltin(SourceDialect source_dialect, const char* word,
 }
 
 void CheckCategories(const EmbedderIdentifiers::Identifier& identifier) {
-  if ((identifier.categories & ~EmbedderIdentifiers::kGlobal) != 0) {
+  constexpr uint8_t kAllCategories =
+      EmbedderIdentifiers::kGlobal | EmbedderIdentifiers::kWrapperParameter;
+  if ((identifier.categories & ~kAllCategories) != 0) {
     FATAL("embedder identifiers: '%s' has unknown categories", identifier.name);
   }
 }
 
 uint8_t ToCoreIdentifierCategories(uint8_t embedder_categories) {
-  return (embedder_categories & EmbedderIdentifiers::kGlobal)
-             ? kCoreIdentifierGlobal
-             : 0;
+  uint8_t categories = 0;
+  if (embedder_categories & EmbedderIdentifiers::kGlobal) {
+    categories |= kCoreIdentifierGlobal;
+  }
+  if (embedder_categories & EmbedderIdentifiers::kWrapperParameter) {
+    categories |= kCoreIdentifierWrapperParameter;
+  }
+  return categories;
+}
+
+// Appends |identifier| to the contents that the vocabulary's hash covers.
+void AppendIdentifier(const EmbedderIdentifiers::Identifier& identifier,
+                      std::string* contents) {
+  contents->append(identifier.name)
+      .append("\1")
+      .append(std::to_string(identifier.categories))
+      .append("\2");
 }
 
 }  // namespace
@@ -100,9 +116,7 @@ EmbedderVocabulary::EmbedderVocabulary(const EmbedderIdentifiers& identifiers) {
     }
     spellings_[kEng].push_back(identifier.name);
     categories_.push_back(ToCoreIdentifierCategories(identifier.categories));
-    contents.append(identifier.name)
-        .append(identifier.categories & EmbedderIdentifiers::kGlobal ? "\1"
-                                                                     : "\2");
+    AppendIdentifier(identifier, &contents);
   }
 
   for (size_t i = 0; i < identifiers.builtin_identifier_count; i++) {
@@ -117,7 +131,8 @@ EmbedderVocabulary::EmbedderVocabulary(const EmbedderIdentifiers& identifiers) {
             identifier.name);
     }
     categories_[index] |= ToCoreIdentifierCategories(identifier.categories);
-    contents.append("\3").append(identifier.name);
+    contents.append("\3");
+    AppendIdentifier(identifier, &contents);
   }
 
   for (size_t i = 0; i < identifiers.dialect_count; i++) {

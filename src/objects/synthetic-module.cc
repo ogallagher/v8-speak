@@ -11,6 +11,7 @@
 #include "src/objects/objects-inl.h"
 #include "src/objects/shared-function-info.h"
 #include "src/objects/synthetic-module-inl.h"
+#include "src/parsing/source-dialect-view.h"
 #include "src/utils/ostreams.h"
 
 namespace v8 {
@@ -62,7 +63,9 @@ MaybeHandle<Cell> SyntheticModule::ResolveExport(
 
   return isolate->ThrowAt<Cell>(
       isolate->factory()->NewSyntaxError(MessageTemplate::kUnresolvableExport,
-                                         module_specifier, export_name),
+                                         module_specifier,
+                                         SourceDialectPlainKey(isolate,
+                                                               export_name)),
       &loc);
 }
 
