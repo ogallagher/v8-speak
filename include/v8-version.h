@@ -5,7 +5,8 @@
 #ifndef V8_INCLUDE_VERSION_H_  // V8_VERSION_H_ conflicts with src/version.h
 #define V8_INCLUDE_VERSION_H_
 
-// These macros define the version number for the current version.
+// These macros define the version number of the upstream V8 that v8-speak is
+// based on.
 // NOTE these macros are used by some of the tool scripts and the build
 // system so their names cannot be changed without changing the scripts.
 #define V8_MAJOR_VERSION 11
@@ -16,5 +17,10 @@
 // Use 1 for candidates and 0 otherwise.
 // (Boolean macro values are not supported by all preprocessors.)
 #define V8_IS_CANDIDATE_VERSION 0
+
+// These macros define the version number of v8-speak itself.
+#define V8_SPEAK_MAJOR_VERSION 0
+#define V8_SPEAK_MINOR_VERSION 2
+#define V8_SPEAK_PATCH_LEVEL 0
 
 #endif  // V8_INCLUDE_VERSION_H_

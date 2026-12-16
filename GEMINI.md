@@ -106,6 +106,28 @@ When debugging issues in Torque code, inspect the generated C++ files in `out/<b
 - Format changes with `git cl format` (from depot_tools).
 - Don't add a copyright header comment (`Copyright <year> the V8 project authors...`) to new files, including generated ones; [LICENSE](LICENSE) is the legal source. Leave existing headers as they are.
 - Commit messages follow the style in this branch's `git log`: a short summary followed by the GitHub issue numbers it relates to (e.g. `#4`). The upstream V8 format (`[component]:` prefix, `Bug:` crbug line) does not apply.
+- Update the v8-speak version in every commit; see [Version](#version).
+
+## Version
+
+Update the v8-speak version in every commit: raise `V8_SPEAK_MAJOR_VERSION`, `V8_SPEAK_MINOR_VERSION` or `V8_SPEAK_PATCH_LEVEL` in [include/v8-version.h](include/v8-version.h) as part of the change. Raise it once per commit, relative to `HEAD`; if the uncommitted changes already raise it, leave it unless they now need a larger step.
+
+- patch: fixes, performance, tests, docs and tooling
+- minor: new or changed behaviour, such as dialects, spellings, flags or embedder API; reset patch to 0
+- major: only when the user asks; reset minor and patch to 0
+
+`v8.h` includes `v8-version.h`, so a newer modification time on it makes Ninja rebuild everything (over an hour). Only `src/d8/d8.cc` uses the `V8_SPEAK_*` values, so after editing them, and before building, run this to rebuild just `d8-speak`:
+
+```sh
+touch -t 202001010000 include/v8-version.h && touch src/d8/d8.cc
+```
+
+- Run it again after a git command that rewrites the header (`checkout`, `stash`, `rebase`).
+- Use it only if nothing but `V8_SPEAK_*` values changed in the header since the last build; otherwise let the full rebuild run.
+- If another file starts using `V8_SPEAK_*` or `V8_SPEAK_VERSION_STRING`, add it to the second `touch`.
+- Check with `../../third_party/ninja/ninja -n d8-speak` in the `out/` build folder: about 2 steps are due to the version, not over 1000.
+
+Don't change the `V8_*` version macros without `SPEAK` in the name; they are the upstream V8 version that v8-speak is based on. `version()` in `d8-speak` returns the v8-speak version as `speak.<major>.<minor>.<patch>`.
 
 ## Common pitfalls and best practices
 

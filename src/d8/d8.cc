@@ -32,6 +32,7 @@
 #include "include/v8-json.h"
 #include "include/v8-locker.h"
 #include "include/v8-profiler.h"
+#include "include/v8-version-string.h"
 #include "include/v8-wasm.h"
 #include "src/api/api-inl.h"
 #include "src/base/cpu.h"
@@ -2928,8 +2929,7 @@ void Shell::NotifyDone(const v8::FunctionCallbackInfo<v8::Value>& args) {
 
 void Shell::Version(const v8::FunctionCallbackInfo<v8::Value>& args) {
   args.GetReturnValue().Set(
-      String::NewFromUtf8(args.GetIsolate(), V8::GetVersion())
-          .ToLocalChecked());
+      String::NewFromUtf8Literal(args.GetIsolate(), V8_SPEAK_VERSION_STRING));
 }
 
 #ifdef V8_FUZZILLI
