@@ -1,0 +1,16 @@
+# The canonical names of d8's test embedder vocabulary, registered with
+# --test-embedder-identifiers; see identifiers-embedder-vocabulary.js.
+
+# global
+process, process
+Buffer, Buffer
+
+# property
+argv, argv
+exitCode, exitCode
+readFile, readFile
+pid, pid
+# A js-eng keyword, which takes its spelling from each dialect's keywords.
+export, export
+# Longer than V8's own core identifiers.
+diagnosticReportExcludesNetworkInterfaces, diagnosticReportExcludesNetworkInterfaces

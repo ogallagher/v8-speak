@@ -9,7 +9,7 @@
 #include "src/base/vector.h"
 #include "src/handles/handles.h"
 #include "src/handles/maybe-handles.h"
-#include "src/parsing/identifiers-gen.h"
+#include "src/parsing/core-identifiers.h"
 #include "src/parsing/source-dialect.h"
 
 // The dialect view of property keys and binding names.

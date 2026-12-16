@@ -402,8 +402,9 @@ class V8_EXPORT Object : public Value {
   /**
    * v8-speak: marks this object as core, as V8's own builtin objects are. Code
    * in each source dialect then names the object's properties by its dialect's
-   * spellings of V8's core identifiers, on this object and on objects that
-   * inherit from it. For embedder objects that replace or extend builtins, such
+   * spellings of V8's core identifiers, and of the embedder's (see
+   * V8::SetEmbedderIdentifiers), on this object and on objects that inherit
+   * from it. For embedder objects that replace or extend builtins, such
    * as a console.
    *
    * Applies to every property the object has, now or later, and only to the

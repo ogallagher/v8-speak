@@ -46,6 +46,7 @@
 #include "src/d8/d8-console.h"
 #include "src/d8/d8-platforms.h"
 #include "src/d8/d8.h"
+#include "src/d8/embedder-identifiers-gen.h"
 #include "src/debug/debug-interface.h"
 #include "src/deoptimizer/deoptimizer.h"
 #include "src/diagnostics/basic-block-profiler.h"
@@ -4824,6 +4825,11 @@ bool Shell::SetOptions(int argc, char* argv[]) {
     } else if (strcmp(argv[i], "--preload-dialect-script") == 0) {
       options.preload_dialect_script = true;
       argv[i] = nullptr;
+    } else if (strcmp(argv[i], "--test-embedder-identifiers") == 0) {
+      // Registers a small vocabulary, as an embedder would, for tests (see
+      // test/mjsunit/speak/embedder/).
+      options.test_embedder_identifiers = true;
+      argv[i] = nullptr;
     } else if (strcmp(argv[i], "--no-wait-for-background-tasks") == 0) {
       // TODO(herhut) Remove this flag once wasm compilation is fully
       // isolate-independent.
@@ -5729,6 +5735,11 @@ int Shell::Main(int argc, char* argv[]) {
   // modify v8_flags.hash_seed (below).
   if (options.code_cache_options != ShellOptions::kNoProduceCache) {
     i::v8_flags.freeze_flags_after_init = false;
+  }
+
+  if (options.test_embedder_identifiers) {
+    v8::V8::SetEmbedderIdentifiers(
+        &embedder_identifiers::kEmbedderIdentifiers);
   }
 
   v8::V8::Initialize();

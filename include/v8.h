@@ -51,6 +51,7 @@
 #include "v8-regexp.h"             // NOLINT(build/include_directory)
 #include "v8-script.h"             // NOLINT(build/include_directory)
 #include "v8-snapshot.h"           // NOLINT(build/include_directory)
+#include "v8-source-dialect.h"     // NOLINT(build/include_directory)
 #include "v8-statistics.h"         // NOLINT(build/include_directory)
 #include "v8-template.h"           // NOLINT(build/include_directory)
 #include "v8-traced-handle.h"      // NOLINT(build/include_directory)

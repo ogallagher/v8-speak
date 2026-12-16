@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "src/base/bits.h"
+#include "src/base/functional.h"
 #include "src/common/message-template.h"
 #include "src/deoptimizer/deoptimizer.h"
 #include "src/execution/frames-inl.h"
@@ -14,6 +15,7 @@
 #include "src/heap/factory.h"
 #include "src/heap/heap-inl.h"
 #include "src/ic/stub-cache.h"
+#include "src/numbers/hash-seed-inl.h"
 #include "src/objects/cell-inl.h"
 #include "src/objects/code-inl.h"
 #include "src/objects/contexts-inl.h"
@@ -68,6 +70,12 @@ namespace {
 //   canonical name is also a collision.
 enum class TableKind { kToKey, kToString };
 constexpr int kTableKindCount = 2;
+
+// After the tables, the root's array holds what the tables depend on besides
+// V8's own core identifiers (see TablesTag).
+constexpr int kDialectCount = static_cast<int>(arraysize(kSourceDialects));
+constexpr int kTablesTagIndex = kDialectCount * kTableKindCount;
+constexpr int kTablesLength = kTablesTagIndex + 1;
 
 int TableIndex(SourceDialect source_dialect, TableKind kind) {
   return static_cast<int>(source_dialect) * kTableKindCount +
@@ -127,26 +135,33 @@ Handle<String> NewCustomKey(Isolate* isolate, CoreIdentifierIndex index) {
       base::Vector<const uint16_t>(chars.data(), chars.size()));
 }
 
+// Returns the tag of tables built now. A startup snapshot can hold tables
+// that were built with another embedder vocabulary, whose indices would be
+// wrong, or for another hash seed, which orders the entries.
+Smi TablesTag(Isolate* isolate) {
+  size_t hash = base::hash_combine(EmbedderVocabularyHash(), HashSeed(isolate));
+  return Smi::FromInt(static_cast<int>(hash & 0x3FFFFFFF));
+}
+
 Handle<FixedArray> BuildTables(Isolate* isolate) {
   Factory* factory = isolate->factory();
   std::vector<Handle<String>> canonical_names;
   std::vector<Handle<String>> custom_keys;
-  canonical_names.reserve(kCoreIdentifierCount);
-  custom_keys.reserve(kCoreIdentifierCount);
-  for (CoreIdentifierIndex index = 0; index < kCoreIdentifierCount; index++) {
+  const CoreIdentifierIndex count = CoreIdentifierCount();
+  canonical_names.reserve(count);
+  custom_keys.reserve(count);
+  for (CoreIdentifierIndex index = 0; index < count; index++) {
     canonical_names.push_back(
         InternalizeSpelling(isolate, CoreIdentifierCanonicalName(index)));
     custom_keys.push_back(NewCustomKey(isolate, index));
   }
 
-  constexpr int kDialectCount = static_cast<int>(arraysize(kSourceDialects));
-  Handle<FixedArray> tables = factory->NewFixedArray(
-      kDialectCount * kTableKindCount, AllocationType::kOld);
+  Handle<FixedArray> tables =
+      factory->NewFixedArray(kTablesLength, AllocationType::kOld);
   for (SourceDialect source_dialect : kSourceDialects) {
     TableBuilder to_key;
     TableBuilder to_string;
-    for (CoreIdentifierIndex index = 0; index < kCoreIdentifierCount;
-         index++) {
+    for (CoreIdentifierIndex index = 0; index < count; index++) {
       Handle<String> canonical = canonical_names[index];
       Handle<String> custom_key = custom_keys[index];
       if (SourceDialectSpellsAsCanonical(source_dialect, index)) {
@@ -166,15 +181,20 @@ Handle<FixedArray> BuildTables(Isolate* isolate) {
     tables->set(TableIndex(source_dialect, TableKind::kToString),
                 *to_string.Build(isolate));
   }
+  tables->set(kTablesTagIndex, TablesTag(isolate));
   return tables;
 }
 
 FixedArray EnsureTables(Isolate* isolate) {
   FixedArray tables = isolate->heap()->source_dialect_view_tables();
-  if (tables.length() == 0) {
+  if (tables.length() == 0 ||
+      tables.get(kTablesTagIndex) != TablesTag(isolate)) {
     HandleScope scope(isolate);
     Handle<FixedArray> built = BuildTables(isolate);
     isolate->heap()->SetSourceDialectViewTables(*built);
+    // Its entries come from the tables.
+    isolate->heap()->SetSourceDialectKeyCache(
+        ReadOnlyRoots(isolate).empty_fixed_array());
     tables = *built;
   }
   return tables;
@@ -392,6 +412,8 @@ struct WrittenKey {
   // The core identifier's canonical name.
   Handle<String> canonical;
   uint8_t categories;
+  // Whether the core identifier is from the embedder's vocabulary.
+  bool is_embedder_word;
 };
 
 // Returns false if |written| is not a vocabulary word of |source_dialect|.
@@ -407,6 +429,7 @@ bool LookupWrittenKey(Isolate* isolate, Handle<String> written,
   CoreIdentifierIndex index = CanonicalNameIndex(isolate, result->canonical);
   DCHECK_NE(index, kNoCoreIdentifier);
   result->categories = CoreIdentifierCategories(index);
+  result->is_embedder_word = IsEmbedderCoreIdentifier(index);
   return true;
 }
 
@@ -452,6 +475,15 @@ Handle<String> ResolveOnChain(Isolate* isolate, Handle<JSReceiver> start,
                                 key.categories, &it) ||
           IsMarkedCore(isolate, holder)) {
         return key.core_key;
+      }
+      // The engine does not define embedder words. Besides on marked objects,
+      // only the embedder's globals are core, on the global object.
+      if (key.is_embedder_word) {
+        if (holder->IsJSGlobalObject() &&
+            (key.categories & kCoreIdentifierGlobal)) {
+          return key.core_key;
+        }
+        continue;
       }
       // Whether the holder is a builtin object depends on its identity. The
       // receiver's map does not determine that, but its prototypes are fixed
@@ -530,6 +562,7 @@ bool IsCoreOn(Isolate* isolate, Handle<Object> receiver,
       InternalizeSpelling(isolate, CoreIdentifierCanonicalName(index));
   key.core_key = key.canonical;
   key.categories = CoreIdentifierCategories(index);
+  key.is_embedder_word = IsEmbedderCoreIdentifier(index);
   if (key.categories & kCoreIdentifierProtocol) return true;
   Handle<String> none = isolate->factory()->empty_string();
   bool by_map;
@@ -872,7 +905,7 @@ Handle<String> SourceDialectToString(Isolate* isolate,
 
 Handle<String> SourceDialectCustomKey(Isolate* isolate,
                                       CoreIdentifierIndex index) {
-  DCHECK_LT(index, kCoreIdentifierCount);
+  DCHECK_LT(index, CoreIdentifierCount());
   return NewCustomKey(isolate, index);
 }
 

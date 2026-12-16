@@ -551,6 +551,7 @@ filegroup(
         "include/v8-regexp.h",
         "include/v8-script.h",
         "include/v8-snapshot.h",
+        "include/v8-source-dialect.h",
         "include/v8-statistics.h",
         "include/v8-template.h",
         "include/v8-traced-handle.h",
@@ -1953,6 +1954,8 @@ filegroup(
         "src/objects/visitors.cc",
         "src/objects/visitors-inl.h",
         "src/objects/visitors.h",
+        "src/parsing/core-identifiers.cc",
+        "src/parsing/core-identifiers.h",
         "src/parsing/expression-scope.h",
         "src/parsing/func-name-inferrer.cc",
         "src/parsing/func-name-inferrer.h",
@@ -3644,6 +3647,7 @@ filegroup(
         "src/d8/d8-platforms.h",
         "src/d8/d8-posix.cc",
         "src/d8/d8-test.cc",
+        "src/d8/embedder-identifiers-gen.h",
     ],
 )
 

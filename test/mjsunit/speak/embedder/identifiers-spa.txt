@@ -1,0 +1,10 @@
+# global
+proceso, process
+Búfer, Buffer
+
+# property
+argumentosLínea, argv
+códigoSalida, exitCode
+leeArchivo, readFile
+pid, pid
+informeDiagnósticoExcluyeInterfacesDeRed, diagnosticReportExcludesNetworkInterfaces

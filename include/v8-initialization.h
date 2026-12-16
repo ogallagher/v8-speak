@@ -8,11 +8,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "v8-callbacks.h"  // NOLINT(build/include_directory)
-#include "v8-internal.h"   // NOLINT(build/include_directory)
-#include "v8-isolate.h"    // NOLINT(build/include_directory)
-#include "v8-platform.h"   // NOLINT(build/include_directory)
-#include "v8config.h"      // NOLINT(build/include_directory)
+#include "v8-callbacks.h"       // NOLINT(build/include_directory)
+#include "v8-internal.h"        // NOLINT(build/include_directory)
+#include "v8-isolate.h"         // NOLINT(build/include_directory)
+#include "v8-platform.h"        // NOLINT(build/include_directory)
+#include "v8-source-dialect.h"  // NOLINT(build/include_directory)
+#include "v8config.h"           // NOLINT(build/include_directory)
 
 // We reserve the V8_* prefix for macros defined in V8 public API and
 // assume there are no name conflicts with the embedder's code.
@@ -88,6 +89,26 @@ class V8_EXPORT V8 {
    */
   static void SetFlagsFromCommandLine(int* argc, char** argv,
                                       bool remove_flags);
+
+  /**
+   * Sets the embedder's vocabulary: identifiers that each source dialect spells
+   * its own way, like V8's core identifiers. Where one is core, code in a
+   * dialect uses the dialect's spelling, which stands for the canonical
+   * (js-eng) name. An identifier is core on objects marked with
+   * Object::MarkSourceDialectCore that have a property of its name, and, for
+   * globals, in the bindings and on the object of the global scope. Elsewhere
+   * the words are ordinary names. V8's core identifiers keep V8's spellings.
+   *
+   * Call it at most once, before V8::Initialize(). The identifiers are static
+   * data, which V8 does not copy. The process aborts if they are not valid: if
+   * a name or a spelling is already one of V8's, for example.
+   *
+   * Code caches are rejected when they were made with another vocabulary. A
+   * custom startup snapshot must be loaded with the vocabulary that it was made
+   * with, if code in a dialect other than js-eng ran, or objects were marked,
+   * before it was made.
+   */
+  static void SetEmbedderIdentifiers(const EmbedderIdentifiers* identifiers);
 
   /** Get the version string. */
   static const char* GetVersion();

@@ -795,6 +795,10 @@ void V8::SetDcheckErrorHandler(DcheckErrorCallback that) {
   v8::base::SetDcheckFunction(that);
 }
 
+void V8::SetEmbedderIdentifiers(const EmbedderIdentifiers* identifiers) {
+  i::V8::SetEmbedderIdentifiers(identifiers);
+}
+
 void V8::SetFlagsFromString(const char* str) {
   SetFlagsFromString(str, strlen(str));
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
-"""Generates src/parsing/identifiers-gen.h from the core identifier lists.
+"""Generates src/parsing/identifiers-gen.h from the core identifier lists, and
+embedder vocabulary headers from an embedder's lists.
 
 src/parsing/identifiers/identifiers-eng.txt holds the canonical names, one
 "name, name" line each. Every other dialect's list holds one
@@ -11,17 +12,28 @@ where they are core.
 
 Spellings are UTF-8 in the lists and in the generated tables.
 
-  gen-identifiers-gen-h.py            regenerate the header
-  gen-identifiers-gen-h.py --check    exit 1 if the header is out of date
+  gen-identifiers-gen-h.py            regenerate the header, and d8's test
+                                      vocabulary, src/d8/embedder-identifiers-gen.h
+  gen-identifiers-gen-h.py --check    exit 1 if a header is out of date
   gen-identifiers-gen-h.py --dump D8  refresh the generated part of the eng
                                       list by running dump-core-identifiers.js
                                       under the d8 binary D8
+  gen-identifiers-gen-h.py --embedder DIR --output HEADER
+                                      generate an embedder's vocabulary, for
+                                      v8::V8::SetEmbedderIdentifiers (--check
+                                      works here too)
+
+An embedder's DIR holds the same kinds of files: identifiers-eng.txt, whose
+"# global" section lists the embedder's globals, one identifiers-<dialect>.txt
+for each dialect it has spellings for, and optionally categories.txt, which
+makes names that V8 already lists core as globals too ("global, name" lines).
 """
 
 import argparse
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 from common import (
   c_string_literal,
@@ -79,8 +91,22 @@ CATEGORY_FLAGS = {
     "module": "kCoreIdentifierModule",
 }
 
+# Category flags that embedders can give names, as named in their
+# categories.txt.
+EMBEDDER_CATEGORY_FLAGS = {
+    "global": "v8::EmbedderIdentifiers::kGlobal",
+}
+EMBEDDER_NO_CATEGORY = "v8::EmbedderIdentifiers::kProperty"
+
+# kCoreIdentifierMaxLength in src/parsing/core-identifiers.h: the most UTF-8
+# bytes in a spelling.
+MAX_SPELLING_LENGTH = 64
+
 OUTPUT_PATH = "src/parsing/identifiers-gen.h"
 HEADER_GUARD = "V8_PARSING_IDENTIFIERS_GEN_H_"
+# The vocabulary that d8 registers with --test-embedder-identifiers.
+TEST_EMBEDDER_DIR = "test/mjsunit/speak/embedder"
+TEST_EMBEDDER_OUTPUT_PATH = "src/d8/embedder-identifiers-gen.h"
 DUMP_SCRIPT_PATH = "tools/gen-keywords/dump-core-identifiers.js"
 PROTOCOL_SECTION = "# protocol"
 
@@ -125,6 +151,12 @@ def core_name_keywords(root_dir, canonical_names):
   return {name: tokens[name] for name in canonical_names if name in tokens}
 
 
+def validate_length(path, spelling):
+  if len(spelling.encode("utf-8")) > MAX_SPELLING_LENGTH:
+    raise VocabularyError(f"{path}: '{spelling}' is longer than "
+                          f"{MAX_SPELLING_LENGTH} UTF-8 bytes")
+
+
 def validate_canonical(path, entries):
   names = []
   for spelling, canonical in entries:
@@ -135,6 +167,7 @@ def validate_canonical(path, entries):
     if not canonical.isascii() or not is_identifier_name(canonical):
       raise VocabularyError(f"{path}: '{canonical}' is not an ASCII "
                             "IdentifierName")
+    validate_length(path, canonical)
     names.append(canonical)
   duplicates = sorted({name for name in names if names.count(name) > 1})
   if duplicates:
@@ -209,6 +242,7 @@ def validate_dialect(root_dir, dialect, path, entries, canonical_names,
     if canonical not in keyword_names and spelling in reserved:
       raise VocabularyError(
           f"{path}: '{spelling}' ({canonical}) is a keyword in {dialect}")
+    validate_length(path, spelling)
   return [spelling_of[name] for name in canonical_names]
 
 
@@ -233,9 +267,8 @@ def collect_vocabulary(root_dir):
   return canonical_names, spellings
 
 
-def global_section_names(root_dir):
-  """Returns the canonical names in the global section of the eng list."""
-  path = root_dir / DIALECT_CONFIG[CANONICAL_DIALECT]["identifiers_path"]
+def global_section_names(path):
+  """Returns the canonical names in the global section of an eng list."""
   names = []
   in_section = False
   for raw_line in path.read_text(encoding="utf-8").splitlines():
@@ -251,7 +284,8 @@ def global_section_names(root_dir):
 def collect_categories(root_dir, canonical_names):
   """Returns {canonical name: [category]}."""
   categories = {name: [] for name in canonical_names}
-  for name in global_section_names(root_dir):
+  for name in global_section_names(
+      root_dir / DIALECT_CONFIG[CANONICAL_DIALECT]["identifiers_path"]):
     categories[name].append("global")
   for category, name in read_entries(root_dir / CATEGORIES_PATH):
     if category not in CATEGORY_FLAGS or category == "global":
@@ -284,7 +318,7 @@ def generate_category_lines(canonical_names, categories):
       "  kCoreIdentifierModule = 1 << 4,",
       "};",
       "",
-      "constexpr uint8_t kCoreIdentifierCategories[] = {",
+      "constexpr uint8_t kBuiltinCoreIdentifierCategories[] = {",
   ]
   for name in canonical_names:
     flags = " | ".join(CATEGORY_FLAGS[c] for c in categories[name]) or "0"
@@ -292,10 +326,12 @@ def generate_category_lines(canonical_names, categories):
   lines.extend([
       "};",
       "",
-      "// Returns the CoreIdentifierCategory flags of core identifier |index|.",
-      "V8_INLINE uint8_t CoreIdentifierCategories(CoreIdentifierIndex index) {",
-      "  DCHECK_LT(index, kCoreIdentifierCount);",
-      "  return kCoreIdentifierCategories[index];",
+      "// Returns the CoreIdentifierCategory flags of V8's core identifier",
+      "// |index|.",
+      "V8_INLINE uint8_t BuiltinCoreIdentifierCategories(",
+      "    CoreIdentifierIndex index) {",
+      "  DCHECK_LT(index, kBuiltinCoreIdentifierCount);",
+      "  return kBuiltinCoreIdentifierCategories[index];",
       "}",
       "",
   ])
@@ -379,14 +415,14 @@ def generate_hash_class(prefix, words):
   return out
 
 
-def format_header(root_dir, text):
+def format_header(root_dir, text, output_path=OUTPUT_PATH):
   """Formats with the checked-out clang-format binary, if there is one."""
   platform = {"darwin": "mac", "win32": "win"}.get(sys.platform, "linux64")
   binary = root_dir / "buildtools" / platform / "clang-format"
   if binary.exists():
     try:
       return call_with_input(
-          [str(binary), f"--assume-filename={OUTPUT_PATH}"], text)
+          [str(binary), f"--assume-filename={output_path}"], text)
     except subprocess.CalledProcessError:
       pass
   return clang_format(root_dir, text)
@@ -401,9 +437,9 @@ def generate_spelling_table(prefix, spellings):
 
 def generate_dispatch_lines():
   lines = [
-      "// Returns the core identifier that the UTF-8 characters |str| (of |len|",
-      "// bytes) spell in |source_dialect|, or kNoCoreIdentifier.",
-      "V8_INLINE CoreIdentifierIndex SourceDialectLookupCoreIdentifier(",
+      "// Returns V8's core identifier that the UTF-8 characters |str| (of",
+      "// |len| bytes) spell in |source_dialect|, or kNoCoreIdentifier.",
+      "V8_INLINE CoreIdentifierIndex LookupBuiltinCoreIdentifier(",
       "    SourceDialect source_dialect, const char* str, size_t len) {",
       "  switch (source_dialect) {",
   ]
@@ -416,11 +452,11 @@ def generate_dispatch_lines():
       "  UNREACHABLE();",
       "}",
       "",
-      "// Returns the UTF-8 spelling of core identifier |index| in",
+      "// Returns the UTF-8 spelling of V8's core identifier |index| in",
       "// |source_dialect|.",
-      "V8_INLINE const char* SourceDialectCoreIdentifierSpelling(",
+      "V8_INLINE const char* BuiltinCoreIdentifierSpelling(",
       "    SourceDialect source_dialect, CoreIdentifierIndex index) {",
-      "  DCHECK_LT(index, kCoreIdentifierCount);",
+      "  DCHECK_LT(index, kBuiltinCoreIdentifierCount);",
       "  switch (source_dialect) {",
   ])
   for config in DIALECT_CONFIG.values():
@@ -430,12 +466,6 @@ def generate_dispatch_lines():
   lines.extend([
       "  }",
       "  UNREACHABLE();",
-      "}",
-      "",
-      "// Returns the canonical (storage) name of core identifier |index|.",
-      "V8_INLINE const char* CoreIdentifierCanonicalName(",
-      "    CoreIdentifierIndex index) {",
-      "  return SourceDialectCoreIdentifierSpelling(SourceDialect::kJsEng, index);",
       "}",
   ])
   return lines
@@ -447,12 +477,15 @@ def generate_header(root_dir):
   lines = [
       "// Core identifiers: names of builtin bindings, properties and protocols",
       "// that each dialect spells its own way. Index i is the same core",
-      "// identifier in every dialect.",
+      "// identifier in every dialect. These are V8's own; an embedder's words",
+      "// follow them (see src/parsing/core-identifiers.h, which other code",
+      "// should include instead of this file).",
       "using CoreIdentifierIndex = uint16_t;",
-      f"constexpr CoreIdentifierIndex kCoreIdentifierCount = {len(canonical_names)};",
+      ("constexpr CoreIdentifierIndex kBuiltinCoreIdentifierCount = "
+       f"{len(canonical_names)};"),
       "constexpr CoreIdentifierIndex kNoCoreIdentifier = 0xFFFF;",
       "// The length in bytes of the longest UTF-8 spelling in any dialect.",
-      ("constexpr size_t kCoreIdentifierMaxLength = "
+      ("constexpr size_t kBuiltinCoreIdentifierMaxLength = "
       f"{max(len(w.encode('utf-8')) for d in spellings.values() for w in d)};"),
       "",
   ]
@@ -475,6 +508,161 @@ def generate_header(root_dir):
       system_includes=["cstddef", "cstdint", "cstring"],
       copyright_notice=False)
   return format_header(root_dir, header)
+
+
+def dialect_list_name(dialect):
+  """Returns the name of a dialect's identifier list, such as
+  identifiers-spa.txt."""
+  return Path(DIALECT_CONFIG[dialect]["identifiers_path"]).name
+
+
+def validate_embedder_word(path, dialect, spelling, canonical, builtin_names,
+                           builtin_indices):
+  """Rejects an embedder's spelling of |canonical| in |dialect| that V8's own
+  core identifiers use. |builtin_indices| is {dialect: {spelling: index}}."""
+  index = builtin_indices[dialect].get(spelling)
+  if index is None:
+    index = builtin_indices[CANONICAL_DIALECT].get(spelling)
+  if index is not None:
+    raise VocabularyError(
+        f"{path}: '{spelling}' ({canonical}) already stands for V8's "
+        f"'{builtin_names[index]}' in {dialect}")
+
+
+def collect_embedder_vocabulary(root_dir, embedder_dir):
+  """Returns (canonical names, {dialect: spellings}, {name: [category]},
+  {V8 name: [category]}) from an embedder's lists."""
+  builtin_names, builtin_spellings = collect_vocabulary(root_dir)
+  builtin_indices = {
+      dialect: {spelling: i for i, spelling in enumerate(spellings)}
+      for dialect, spellings in builtin_spellings.items()
+  }
+
+  canonical_path = embedder_dir / dialect_list_name(CANONICAL_DIALECT)
+  canonical_names = validate_canonical(canonical_path,
+                                       read_entries(canonical_path))
+  for name in canonical_names:
+    if name in builtin_indices[CANONICAL_DIALECT]:
+      raise VocabularyError(
+          f"{canonical_path}: V8 already lists '{name}'. Remove it: marked "
+          "objects use V8's spellings of it. To make it core as a global too, "
+          "list it in categories.txt")
+    for dialect in DIALECT_CONFIG:
+      validate_embedder_word(canonical_path, dialect, name, name,
+                             builtin_names, builtin_indices)
+  if len(builtin_names) + len(canonical_names) >= 0xFFFF:
+    raise VocabularyError("too many core identifiers for a uint16_t index")
+
+  keyword_names = core_name_keywords(root_dir, canonical_names)
+  categories = {name: [] for name in canonical_names}
+  for name in global_section_names(canonical_path):
+    if name in keyword_names:
+      raise VocabularyError(f"{canonical_path}: '{name}' is a keyword, so it "
+                            "cannot name a global")
+    categories[name].append("global")
+
+  spellings = {}
+  for dialect in DIALECT_CONFIG:
+    if dialect == CANONICAL_DIALECT:
+      continue
+    path = embedder_dir / dialect_list_name(dialect)
+    if not path.exists():
+      sys.stderr.write(f"note: no {path}: {dialect} code will use the "
+                       "canonical names\n")
+      continue
+    spellings[dialect] = validate_dialect(root_dir, dialect, path,
+                                          read_entries(path), canonical_names,
+                                          keyword_names)
+    for canonical, spelling in zip(canonical_names, spellings[dialect]):
+      validate_embedder_word(path, dialect, spelling, canonical, builtin_names,
+                             builtin_indices)
+  known = {dialect_list_name(dialect) for dialect in DIALECT_CONFIG}
+  for path in sorted(embedder_dir.glob("identifiers-*.txt")):
+    if path.name not in known:
+      sys.stderr.write(f"note: {path} is not used: this V8 does not have the "
+                       "dialect\n")
+
+  builtin_categories = {}
+  categories_path = embedder_dir / Path(CATEGORIES_PATH).name
+  if categories_path.exists():
+    for category, name in read_entries(categories_path):
+      if category not in EMBEDDER_CATEGORY_FLAGS:
+        raise VocabularyError(f"{categories_path}: embedders cannot give the "
+                              f"category '{category}'")
+      if name not in builtin_indices[CANONICAL_DIALECT]:
+        raise VocabularyError(
+            f"{categories_path}: '{name}' is not one of V8's names; list the "
+            f"embedder's own globals under \"{GLOBAL_SECTION}\" in "
+            f"{canonical_path.name}")
+      if category in builtin_categories.setdefault(name, []):
+        raise VocabularyError(f"{categories_path}: duplicate '{category}, "
+                              f"{name}'")
+      builtin_categories[name].append(category)
+  return canonical_names, spellings, categories, builtin_categories
+
+
+def generate_embedder_header(root_dir, embedder_dir, output_path,
+                             include_prefix=""):
+  """Returns a header that defines an embedder's vocabulary as
+  embedder_identifiers::kEmbedderIdentifiers."""
+  canonical_names, spellings, categories, builtin_categories = (
+      collect_embedder_vocabulary(root_dir, embedder_dir))
+
+  def identifier_lines(table, names, categories_of):
+    lines = [f"constexpr v8::EmbedderIdentifiers::Identifier {table}[] = {{"]
+    for name in names:
+      flags = " | ".join(EMBEDDER_CATEGORY_FLAGS[c]
+                         for c in categories_of[name]) or EMBEDDER_NO_CATEGORY
+      lines.append(f"    {{{c_string_literal(name)}, {flags}}},")
+    return lines + ["};", ""]
+
+  def table_fields(table, names):
+    return f"{table}, {len(names)}" if names else "nullptr, 0"
+
+  lines = []
+  if canonical_names:
+    lines.extend(identifier_lines("kIdentifiers", canonical_names, categories))
+  if builtin_categories:
+    lines.extend(identifier_lines("kBuiltinIdentifiers", builtin_categories,
+                                  builtin_categories))
+  dialects = spellings if canonical_names else {}
+  for dialect in dialects:
+    prefix = DIALECT_CONFIG[dialect]["class_prefix"]
+    lines.append(f"constexpr const char* k{prefix}Spellings[] = {{")
+    lines.extend(f"    {c_string_literal(s)}," for s in spellings[dialect])
+    lines.extend(["};", ""])
+  if dialects:
+    lines.append("constexpr v8::EmbedderIdentifiers::Dialect kDialects[] = {")
+    for dialect in dialects:
+      prefix = DIALECT_CONFIG[dialect]["class_prefix"]
+      lines.append(f"    {{{c_string_literal(dialect)}, k{prefix}Spellings}},")
+    lines.extend(["};", ""])
+  lines.extend([
+      "constexpr v8::EmbedderIdentifiers kEmbedderIdentifiers = {",
+      f"    {table_fields('kIdentifiers', canonical_names)},",
+      f"    {table_fields('kDialects', dialects)},",
+      f"    {table_fields('kBuiltinIdentifiers', builtin_categories)}}};",
+  ])
+  body = "\n".join(lines)
+  guard = re.sub(r"\W", "_", Path(output_path).name).upper() + "_"
+  text = f"""\
+// This file is automatically generated by
+// {script_relpath(__file__, root_dir)} and should not be modified manually.
+
+#ifndef {guard}
+#define {guard}
+
+#include "{include_prefix}v8-source-dialect.h"
+
+namespace embedder_identifiers {{
+
+{body}
+
+}}  // namespace embedder_identifiers
+
+#endif  // {guard}
+"""
+  return format_header(root_dir, text, output_path)
 
 
 def dump_canonical(root_dir, d8_path):
@@ -509,10 +697,33 @@ def parse_args():
   parser = argparse.ArgumentParser(
       description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("--check", action="store_true",
-                      help="exit 1 if the header is out of date")
+                      help="exit 1 if a header is out of date")
   parser.add_argument("--dump", metavar="D8",
                       help="refresh the eng list using this d8 binary first")
-  return parser.parse_args()
+  parser.add_argument("--embedder", metavar="DIR", type=Path,
+                      help="generate the vocabulary header of the embedder "
+                      "whose lists are in DIR, instead of V8's headers")
+  parser.add_argument("--output", metavar="HEADER", type=Path,
+                      help="the header that --embedder generates")
+  args = parser.parse_args()
+  if bool(args.embedder) != bool(args.output):
+    parser.error("--embedder and --output go together")
+  if args.embedder and args.dump:
+    parser.error("--dump is for V8's own list")
+  return args
+
+
+def generate_outputs(root_dir, args):
+  """Returns [(output path, text)]."""
+  if args.embedder:
+    return [(args.output,
+             generate_embedder_header(root_dir, args.embedder, args.output))]
+  return [
+      (root_dir / OUTPUT_PATH, generate_header(root_dir)),
+      (root_dir / TEST_EMBEDDER_OUTPUT_PATH,
+       generate_embedder_header(root_dir, root_dir / TEST_EMBEDDER_DIR,
+                                TEST_EMBEDDER_OUTPUT_PATH, "include/")),
+  ]
 
 
 def main():
@@ -521,24 +732,26 @@ def main():
   try:
     if args.dump:
       dump_canonical(root_dir, args.dump)
-    output = generate_header(root_dir)
-  except VocabularyError as e:
+    outputs = generate_outputs(root_dir, args)
+  except (VocabularyError, FileNotFoundError) as e:
     sys.stderr.write(f"error: {e}\n")
     return 1
   except subprocess.CalledProcessError as e:
     sys.stderr.write("Error calling '{}'\n".format(" ".join(e.cmd)))
     return e.returncode
 
-  output_path = root_dir / OUTPUT_PATH
   if args.check:
-    if not output_path.exists() or output_path.read_text(
-        encoding="utf-8") != output:
-      sys.stderr.write(f"{OUTPUT_PATH} is out of date; rerun "
+    stale = [
+        path for path, text in outputs
+        if not path.exists() or path.read_text(encoding="utf-8") != text
+    ]
+    for path in stale:
+      sys.stderr.write(f"{path} is out of date; rerun "
                        f"{script_relpath(__file__, root_dir)}\n")
-      return 1
-    return 0
+    return 1 if stale else 0
 
-  output_path.write_text(output, encoding="utf-8")
+  for path, text in outputs:
+    path.write_text(text, encoding="utf-8")
   return 0
 
 

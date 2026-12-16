@@ -4,8 +4,12 @@
 
 #include <string>
 
+#include "include/v8-initialization.h"
+#include "include/v8-source-dialect.h"
 #include "src/execution/isolate.h"
+#include "src/flags/flags.h"
 #include "src/heap/factory.h"
+#include "src/heap/heap-inl.h"
 #include "src/objects/objects-inl.h"
 #include "src/objects/string-inl.h"
 #include "test/unittests/test-utils.h"
@@ -73,7 +77,9 @@ TEST(SourceDialectViewTest, ToKey) {
     EXPECT_EQ(SourceDialectView{}, SourceDialectToKey(spa, OneByte(chars)));
   }
   // Lone surrogates and long strings are never core names.
-  EXPECT_EQ(SourceDialectView{}, SourceDialectToKey(spa, TwoByte(std::u16string(1, char16_t{0xD800}))));
+  EXPECT_EQ(
+      SourceDialectView{},
+      SourceDialectToKey(spa, TwoByte(std::u16string(1, char16_t{0xD800}))));
   EXPECT_EQ(SourceDialectView{},
             SourceDialectToKey(
                 spa, OneByte("nombrenombrenombrenombrenombrenombrenombre")));
@@ -110,10 +116,12 @@ TEST(SourceDialectViewTest, ToString) {
   EXPECT_EQ(SourceDialectView{}, SourceDialectToString(spa, TwoByte(u"﷐")));
 }
 
+namespace {
+
 // Every core identifier round trips through every dialect's view.
-TEST(SourceDialectViewTest, RoundTripsEveryCoreIdentifier) {
+void TestCharacterViewRoundTrips() {
   for (SourceDialect source_dialect : kSourceDialects) {
-    for (CoreIdentifierIndex index = 0; index < kCoreIdentifierCount;
+    for (CoreIdentifierIndex index = 0; index < CoreIdentifierCount();
          index++) {
       const char* spelling =
           SourceDialectCoreIdentifierSpelling(source_dialect, index);
@@ -147,8 +155,17 @@ TEST(SourceDialectViewTest, RoundTripsEveryCoreIdentifier) {
   }
 }
 
-class SourceDialectViewHeapTest : public TestWithIsolate {
+}  // namespace
+
+TEST(SourceDialectViewTest, RoundTripsEveryCoreIdentifier) {
+  TestCharacterViewRoundTrips();
+}
+
+template <typename TestBase>
+class SourceDialectViewHeapTestBase : public TestBase {
  protected:
+  using TestBase::i_isolate;
+
   Handle<String> Internalized(const char* utf8) {
     return i_isolate()->factory()->InternalizeUtf8String(utf8);
   }
@@ -161,11 +178,14 @@ class SourceDialectViewHeapTest : public TestWithIsolate {
                           CoreIdentifierIndex* collision) {
     return SourceDialectToString(i_isolate(), source_dialect, key, collision);
   }
+
+  void TestRoundTrips();
 };
 
-TEST_F(SourceDialectViewHeapTest, RoundTripsEveryCoreIdentifier) {
+template <typename TestBase>
+void SourceDialectViewHeapTestBase<TestBase>::TestRoundTrips() {
   for (SourceDialect source_dialect : kSourceDialects) {
-    for (CoreIdentifierIndex index = 0; index < kCoreIdentifierCount;
+    for (CoreIdentifierIndex index = 0; index < CoreIdentifierCount();
          index++) {
       HandleScope scope(i_isolate());
       Handle<String> canonical =
@@ -194,6 +214,13 @@ TEST_F(SourceDialectViewHeapTest, RoundTripsEveryCoreIdentifier) {
   }
 }
 
+using SourceDialectViewHeapTest =
+    SourceDialectViewHeapTestBase<TestWithIsolate>;
+
+TEST_F(SourceDialectViewHeapTest, RoundTripsEveryCoreIdentifier) {
+  TestRoundTrips();
+}
+
 TEST_F(SourceDialectViewHeapTest, MatchesTheCharacterView) {
   const SourceDialect spa = SourceDialect::kJsSpa;
   CoreIdentifierIndex collision;
@@ -206,9 +233,9 @@ TEST_F(SourceDialectViewHeapTest, MatchesTheCharacterView) {
   EXPECT_EQ(*Internalized("x"),
             *ToString(SourceDialect::kJsEng, Internalized("x"), &collision));
   EXPECT_EQ(kNoCoreIdentifier, collision);
-  EXPECT_EQ(*Internalized("nombre"),
-            *ToString(SourceDialect::kJsEng, Internalized("nombre"),
-                      &collision));
+  EXPECT_EQ(
+      *Internalized("nombre"),
+      *ToString(SourceDialect::kJsEng, Internalized("nombre"), &collision));
   EXPECT_EQ(kNoCoreIdentifier, collision);
 }
 
@@ -229,6 +256,177 @@ TEST_F(SourceDialectViewHeapTest, SurvivesGarbageCollection) {
   CollectAllGarbage();
   EXPECT_EQ(*Internalized("name"), *ToKey(spa, Internalized("nombre")));
   EXPECT_EQ(*Internalized("year"), *ToKey(spa, Internalized("a\xC3\xB1o")));
+}
+
+// The embedder's vocabulary (v8::V8::SetEmbedderIdentifiers). A process can
+// register only one, before it initializes V8.
+
+namespace {
+
+using Identifiers = v8::EmbedderIdentifiers;
+
+constexpr Identifiers::Identifier kIdentifiers[] = {
+    {"process", Identifiers::kGlobal},
+    {"argv", Identifiers::kProperty},
+    {"pid", Identifiers::kProperty},
+};
+constexpr const char* kSpaSpellings[] = {
+    "proceso",
+    "argumentosL\xC3\xADnea",
+    "pid",
+};
+constexpr Identifiers::Dialect kDialects[] = {{"js-spa", kSpaSpellings}};
+constexpr Identifiers::Identifier kBuiltinIdentifiers[] = {
+    {"module", Identifiers::kGlobal},
+};
+constexpr Identifiers kEmbedderIdentifiers = {
+    kIdentifiers,        arraysize(kIdentifiers),
+    kDialects,           arraysize(kDialects),
+    kBuiltinIdentifiers, arraysize(kBuiltinIdentifiers)};
+
+// Registers the vocabulary before the fixtures that initialize V8.
+class RegistersEmbedderIdentifiers : public ::testing::Test {
+ public:
+  RegistersEmbedderIdentifiers() {
+    v8::V8::SetEmbedderIdentifiers(&kEmbedderIdentifiers);
+  }
+};
+
+using TestWithEmbedderIdentifiers =
+    WithInternalIsolateMixin<WithIsolateScopeMixin<WithIsolateMixin<
+        WithDefaultPlatformMixin<RegistersEmbedderIdentifiers>>>>;
+
+// Registers a vocabulary of one property, |name|, which js-spa code spells as
+// |spelling|.
+void RegisterOne(const char* name, const char* spelling,
+                 const char* source_dialect = "js-spa") {
+  Identifiers::Identifier identifier = {name, Identifiers::kProperty};
+  Identifiers::Dialect dialect = {source_dialect, &spelling};
+  Identifiers identifiers = {&identifier, 1, &dialect, 1, nullptr, 0};
+  v8::V8::SetEmbedderIdentifiers(&identifiers);
+}
+
+}  // namespace
+
+TEST(EmbedderIdentifiersTest, ExtendTheCoreIdentifiers) {
+  const SourceDialect spa = SourceDialect::kJsSpa;
+  EXPECT_EQ(kBuiltinCoreIdentifierCount, CoreIdentifierCount());
+  CoreIdentifierIndex name = Core("name");
+  EXPECT_EQ(0, CoreIdentifierCategories(Core("module")));
+  EXPECT_EQ(SourceDialectView{}, SourceDialectToKey(spa, OneByte("proceso")));
+  uint32_t flag_hash = FlagList::Hash();
+
+  v8::V8::SetEmbedderIdentifiers(&kEmbedderIdentifiers);
+  EXPECT_EQ(kBuiltinCoreIdentifierCount + arraysize(kIdentifiers),
+            CoreIdentifierCount());
+  // Code caches and snapshots compare this hash.
+  EXPECT_NE(flag_hash, FlagList::Hash());
+
+  // V8's identifiers stay as they were.
+  EXPECT_EQ(name, Core("name"));
+  EXPECT_FALSE(IsEmbedderCoreIdentifier(name));
+  EXPECT_EQ(kCoreIdentifierFunction, CoreIdentifierCategories(name));
+  EXPECT_EQ(kCoreIdentifierGlobal, CoreIdentifierCategories(Core("module")));
+
+  EXPECT_TRUE(IsEmbedderCoreIdentifier(Core("process")));
+  EXPECT_EQ(kCoreIdentifierGlobal, CoreIdentifierCategories(Core("process")));
+  EXPECT_EQ(0, CoreIdentifierCategories(Core("argv")));
+  EXPECT_EQ((SourceDialectView{Kind::kCanonicalName, Core("process")}),
+            SourceDialectToKey(spa, OneByte("proceso")));
+  EXPECT_EQ((SourceDialectView{Kind::kCustomKey, Core("process")}),
+            SourceDialectToKey(spa, OneByte("process")));
+  EXPECT_EQ(SourceDialectView{}, SourceDialectToKey(spa, OneByte("pid")));
+  EXPECT_EQ((SourceDialectView{Kind::kCollision, Core("process")}),
+            SourceDialectToString(spa, OneByte("proceso")));
+  TestCharacterViewRoundTrips();
+}
+
+TEST(EmbedderIdentifiersTest, UnlistedDialectsUseTheCanonicalNames) {
+  Identifiers identifiers = {
+      kIdentifiers, arraysize(kIdentifiers), nullptr, 0, nullptr, 0};
+  v8::V8::SetEmbedderIdentifiers(&identifiers);
+  for (SourceDialect source_dialect : kSourceDialects) {
+    EXPECT_TRUE(
+        SourceDialectSpellsAsCanonical(source_dialect, Core("process")));
+    EXPECT_EQ(SourceDialectView{},
+              SourceDialectToKey(source_dialect, OneByte("process")));
+  }
+}
+
+TEST(EmbedderIdentifiersTest, RejectsInvalidVocabularies) {
+  const std::string longest(64, 'a');
+  const std::string too_long(65, 'a');
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("", "x"), "empty name");
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("a-b", "x"), "not an ASCII identifier");
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("a\xC3\xB1o", "x"),
+                            "not an ASCII identifier");
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne(too_long.c_str(), "x"), "longer than");
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("x", too_long.c_str()), "longer than");
+  // V8's canonical names and spellings.
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("name", "x"), "name for 'name'");
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("nombre", "x"), "name for 'name'");
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("x", "name"), "name for 'name'");
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("x", "nombre"), "name for 'name'");
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("x", "y", "js-xyz"), "unknown dialect");
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("x", "y", "js-eng"), "js-eng uses");
+
+  Identifiers::Identifier pair[] = {{"x", Identifiers::kProperty},
+                                    {"y", Identifiers::kProperty}};
+  const char* same[] = {"z", "z"};
+  const char* swapped[] = {"y", "x"};
+  Identifiers::Dialect dialect = {"js-spa", same};
+  Identifiers identifiers = {pair, 2, &dialect, 1, nullptr, 0};
+  ASSERT_DEATH_IF_SUPPORTED(v8::V8::SetEmbedderIdentifiers(&identifiers),
+                            "duplicate js-spa spelling");
+  dialect.spellings = swapped;
+  ASSERT_DEATH_IF_SUPPORTED(v8::V8::SetEmbedderIdentifiers(&identifiers),
+                            "another identifier's name");
+  pair[1].name = "x";
+  ASSERT_DEATH_IF_SUPPORTED(v8::V8::SetEmbedderIdentifiers(&identifiers),
+                            "duplicate name");
+  pair[1] = {"y", 1 << 1};
+  ASSERT_DEATH_IF_SUPPORTED(v8::V8::SetEmbedderIdentifiers(&identifiers),
+                            "unknown categories");
+  Identifiers builtin = {nullptr, 0, nullptr, 0, pair, 1};
+  ASSERT_DEATH_IF_SUPPORTED(v8::V8::SetEmbedderIdentifiers(&builtin),
+                            "not one of V8's names");
+
+  // The longest that is allowed. A second vocabulary is not.
+  RegisterOne("x", longest.c_str());
+  ASSERT_DEATH_IF_SUPPORTED(RegisterOne("x", "y"), "already set");
+}
+
+using EmbedderIdentifiersHeapTest =
+    SourceDialectViewHeapTestBase<TestWithEmbedderIdentifiers>;
+
+TEST_F(EmbedderIdentifiersHeapTest, RoundTripsEveryCoreIdentifier) {
+  TestRoundTrips();
+}
+
+TEST_F(EmbedderIdentifiersHeapTest, RejectsLateRegistration) {
+  ASSERT_DEATH_IF_SUPPORTED(
+      v8::V8::SetEmbedderIdentifiers(&kEmbedderIdentifiers),
+      "before V8::Initialize");
+}
+
+// Tables from a startup snapshot that was made with another vocabulary are
+// built again.
+TEST_F(EmbedderIdentifiersHeapTest, RebuildsTablesOfAnotherVocabulary) {
+  const SourceDialect spa = SourceDialect::kJsSpa;
+  EXPECT_EQ(*Internalized("process"), *ToKey(spa, Internalized("proceso")));
+  Heap* heap = i_isolate()->heap();
+  Handle<FixedArray> tables(heap->source_dialect_view_tables(), i_isolate());
+  Handle<FixedArray> stale =
+      i_isolate()->factory()->NewFixedArray(tables->length());
+  // The tag is last.
+  int tag_index = tables->length() - 1;
+  for (int i = 0; i < tag_index; i++) {
+    stale->set(i, ReadOnlyRoots(i_isolate()).empty_fixed_array());
+  }
+  stale->set(tag_index, Smi::FromInt(Smi::ToInt(tables->get(tag_index)) ^ 1));
+  heap->SetSourceDialectViewTables(*stale);
+  EXPECT_EQ(*Internalized("process"), *ToKey(spa, Internalized("proceso")));
+  EXPECT_NE(*stale, heap->source_dialect_view_tables());
 }
 
 }  // namespace internal

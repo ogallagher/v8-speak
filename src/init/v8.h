@@ -9,6 +9,7 @@
 
 namespace v8 {
 
+struct EmbedderIdentifiers;
 struct OOMDetails;
 class Platform;
 class StartupData;
@@ -52,6 +53,9 @@ class V8 : public AllStatic {
   V8_EXPORT_PRIVATE static void SetPlatformForTesting(v8::Platform* platform);
 
   static void SetSnapshotBlob(StartupData* snapshot_blob);
+
+  // See v8::V8::SetEmbedderIdentifiers.
+  static void SetEmbedderIdentifiers(const EmbedderIdentifiers* identifiers);
 
  private:
   static v8::Platform* platform_;

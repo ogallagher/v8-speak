@@ -23,7 +23,7 @@
 #include "src/objects/objects-inl.h"
 #include "src/objects/property-details.h"
 #include "src/objects/smi.h"
-#include "src/parsing/identifiers-gen.h"
+#include "src/parsing/core-identifiers.h"
 
 namespace v8 {
 namespace internal {

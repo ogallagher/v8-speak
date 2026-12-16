@@ -1,0 +1,2 @@
+# V8's own core identifiers that the test embedder also uses as globals.
+global, module

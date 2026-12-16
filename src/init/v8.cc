@@ -23,6 +23,7 @@
 #include "src/libsampler/sampler.h"
 #include "src/objects/elements.h"
 #include "src/objects/objects-inl.h"
+#include "src/parsing/core-identifiers.h"
 #include "src/parsing/source-dialect.h"
 #include "src/profiler/heap-profiler.h"
 #include "src/sandbox/sandbox.h"
@@ -124,6 +125,19 @@ void V8::InitializePlatformForTesting(v8::Platform* platform) {
         "in the same process is not supported.");
   }
   V8::InitializePlatform(platform);
+}
+
+// static
+void V8::SetEmbedderIdentifiers(const EmbedderIdentifiers* identifiers) {
+  // Initialization starts the threads that read the vocabulary, and computes
+  // the flag hash that covers it.
+  V8StartupState state = v8_startup_state_;
+  if (state >= V8StartupState::kV8Initializing) {
+    FATAL("V8::SetEmbedderIdentifiers must be called before V8::Initialize");
+  }
+  CHECK_NOT_NULL(identifiers);
+  EmbedderVocabulary::Register(*identifiers);
+  FlagList::SetEmbedderVocabularyHash(EmbedderVocabularyHash());
 }
 
 #define DISABLE_FLAG(flag)                                                    \

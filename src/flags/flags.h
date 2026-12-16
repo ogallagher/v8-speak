@@ -140,6 +140,10 @@ class V8_EXPORT_PRIVATE FlagList {
   // This hash is calculated during V8::Initialize and cached.
   static uint32_t Hash();
 
+  // Makes {Hash()} cover the embedder's vocabulary of source dialect names,
+  // which changes what code means, as flags do. Called before V8::Initialize.
+  static void SetEmbedderVocabularyHash(uint32_t hash);
+
  private:
   // Reset the flag hash on flag changes. This is a private method called from
   // {FlagValue<T>::operator=}; there should be no need to call it from any

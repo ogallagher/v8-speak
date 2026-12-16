@@ -17,12 +17,14 @@ namespace internal {
 
 // Core identifiers: names of builtin bindings, properties and protocols
 // that each dialect spells its own way. Index i is the same core
-// identifier in every dialect.
+// identifier in every dialect. These are V8's own; an embedder's words
+// follow them (see src/parsing/core-identifiers.h, which other code
+// should include instead of this file).
 using CoreIdentifierIndex = uint16_t;
-constexpr CoreIdentifierIndex kCoreIdentifierCount = 581;
+constexpr CoreIdentifierIndex kBuiltinCoreIdentifierCount = 581;
 constexpr CoreIdentifierIndex kNoCoreIdentifier = 0xFFFF;
 // The length in bytes of the longest UTF-8 spelling in any dialect.
-constexpr size_t kCoreIdentifierMaxLength = 33;
+constexpr size_t kBuiltinCoreIdentifierMaxLength = 33;
 
 constexpr const char* kJsEngCoreIdentifierSpellings[] = {
     "AggregateError",
@@ -4280,7 +4282,7 @@ enum CoreIdentifierCategory : uint8_t {
   kCoreIdentifierModule = 1 << 4,
 };
 
-constexpr uint8_t kCoreIdentifierCategories[] = {
+constexpr uint8_t kBuiltinCoreIdentifierCategories[] = {
     kCoreIdentifierGlobal,                              // AggregateError
     kCoreIdentifierGlobal,                              // Array
     kCoreIdentifierGlobal,                              // ArrayBuffer
@@ -4864,15 +4866,16 @@ constexpr uint8_t kCoreIdentifierCategories[] = {
     0,                        // shared
 };
 
-// Returns the CoreIdentifierCategory flags of core identifier |index|.
-V8_INLINE uint8_t CoreIdentifierCategories(CoreIdentifierIndex index) {
-  DCHECK_LT(index, kCoreIdentifierCount);
-  return kCoreIdentifierCategories[index];
+// Returns the CoreIdentifierCategory flags of V8's core identifier
+// |index|.
+V8_INLINE uint8_t BuiltinCoreIdentifierCategories(CoreIdentifierIndex index) {
+  DCHECK_LT(index, kBuiltinCoreIdentifierCount);
+  return kBuiltinCoreIdentifierCategories[index];
 }
 
-// Returns the core identifier that the UTF-8 characters |str| (of |len|
-// bytes) spell in |source_dialect|, or kNoCoreIdentifier.
-V8_INLINE CoreIdentifierIndex SourceDialectLookupCoreIdentifier(
+// Returns V8's core identifier that the UTF-8 characters |str| (of
+// |len| bytes) spell in |source_dialect|, or kNoCoreIdentifier.
+V8_INLINE CoreIdentifierIndex LookupBuiltinCoreIdentifier(
     SourceDialect source_dialect, const char* str, size_t len) {
   switch (source_dialect) {
     case SourceDialect::kJsEng:
@@ -4883,11 +4886,11 @@ V8_INLINE CoreIdentifierIndex SourceDialectLookupCoreIdentifier(
   UNREACHABLE();
 }
 
-// Returns the UTF-8 spelling of core identifier |index| in
+// Returns the UTF-8 spelling of V8's core identifier |index| in
 // |source_dialect|.
-V8_INLINE const char* SourceDialectCoreIdentifierSpelling(
+V8_INLINE const char* BuiltinCoreIdentifierSpelling(
     SourceDialect source_dialect, CoreIdentifierIndex index) {
-  DCHECK_LT(index, kCoreIdentifierCount);
+  DCHECK_LT(index, kBuiltinCoreIdentifierCount);
   switch (source_dialect) {
     case SourceDialect::kJsEng:
       return kJsEngCoreIdentifierSpellings[index];
@@ -4895,11 +4898,6 @@ V8_INLINE const char* SourceDialectCoreIdentifierSpelling(
       return kJsSpaCoreIdentifierSpellings[index];
   }
   UNREACHABLE();
-}
-
-// Returns the canonical (storage) name of core identifier |index|.
-V8_INLINE const char* CoreIdentifierCanonicalName(CoreIdentifierIndex index) {
-  return SourceDialectCoreIdentifierSpelling(SourceDialect::kJsEng, index);
 }
 
 }  // namespace internal
