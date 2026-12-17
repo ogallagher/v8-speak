@@ -1,6 +1,6 @@
 asinc, Token::ASYNC
 espera, Token::AWAIT
-sal, Token::BREAK
+rompe, Token::BREAK
 caso, Token::CASE
 atrapa, Token::CATCH
 clase, Token::CLASS

@@ -29,8 +29,7 @@ class JsSpaKeywordHash {
                : std::strncmp(str, "en", len) == 0 ? Token::IN
                                                    : Token::IDENTIFIER;
       case 3:
-        return std::strncmp(str, "sal", len) == 0   ? Token::BREAK
-               : std::strncmp(str, "haz", len) == 0 ? Token::DO
+        return std::strncmp(str, "haz", len) == 0   ? Token::DO
                : std::strncmp(str, "por", len) == 0 ? Token::FOR
                : std::strncmp(str, "lee", len) == 0 ? Token::GET
                : std::strncmp(str, "sea", len) == 0 ? Token::LET
@@ -48,6 +47,7 @@ class JsSpaKeywordHash {
                                                      : Token::IDENTIFIER;
       case 5:
         return std::strncmp(str, "asinc", len) == 0   ? Token::ASYNC
+               : std::strncmp(str, "rompe", len) == 0 ? Token::BREAK
                : std::strncmp(str, "clase", len) == 0 ? Token::CLASS
                : std::strncmp(str, "const", len) == 0 ? Token::CONST
                : std::strncmp(str, "borra", len) == 0 ? Token::DELETE
@@ -115,7 +115,7 @@ class JsSpaKeywordHash {
       case Token::AWAIT:
         return "espera";
       case Token::BREAK:
-        return "sal";
+        return "rompe";
       case Token::CASE:
         return "caso";
       case Token::CATCH:
