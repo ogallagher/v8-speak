@@ -18,7 +18,7 @@ falso, Token::FALSE_LITERAL
 enfin, Token::FINALLY
 por, Token::FOR
 función, Token::FUNCTION
-lee, Token::GET
+ten, Token::GET
 si, Token::IF
 implementa, Token::FUTURE_STRICT_RESERVED_WORD
 importa, Token::IMPORT

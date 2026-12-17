@@ -31,7 +31,7 @@ class JsSpaKeywordHash {
       case 3:
         return std::strncmp(str, "haz", len) == 0   ? Token::DO
                : std::strncmp(str, "por", len) == 0 ? Token::FOR
-               : std::strncmp(str, "lee", len) == 0 ? Token::GET
+               : std::strncmp(str, "ten", len) == 0 ? Token::GET
                : std::strncmp(str, "sea", len) == 0 ? Token::LET
                : std::strncmp(str, "pon", len) == 0 ? Token::SET
                : std::strncmp(str, "var", len) == 0 ? Token::VAR
@@ -151,7 +151,7 @@ class JsSpaKeywordHash {
       case Token::FUNCTION:
         return "funci\303\263n";
       case Token::GET:
-        return "lee";
+        return "ten";
       case Token::IF:
         return "si";
       case Token::FUTURE_STRICT_RESERVED_WORD:

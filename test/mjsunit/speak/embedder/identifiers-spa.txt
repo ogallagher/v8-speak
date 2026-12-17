@@ -9,4 +9,5 @@ leeArchivo, readFile
 codificación, encoding
 requiere, require
 pid, pid
+vacío, empty
 informeDiagnósticoExcluyeInterfacesDeRed, diagnosticReportExcludesNetworkInterfaces

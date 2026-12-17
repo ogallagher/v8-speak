@@ -18,6 +18,7 @@ constexpr v8::EmbedderIdentifiers::Identifier kIdentifiers[] = {
     {"encoding", v8::EmbedderIdentifiers::kProperty},
     {"require", v8::EmbedderIdentifiers::kWrapperParameter},
     {"pid", v8::EmbedderIdentifiers::kProperty},
+    {"empty", v8::EmbedderIdentifiers::kProperty},
     {"export", v8::EmbedderIdentifiers::kProperty},
     {"diagnosticReportExcludesNetworkInterfaces",
      v8::EmbedderIdentifiers::kProperty},
@@ -37,6 +38,7 @@ constexpr const char* kJsSpaSpellings[] = {
     "codificaci\303\263n",
     "requiere",
     "pid",
+    "vac\303\255o",
     "exporta",
     "informeDiagn\303\263sticoExcluyeInterfacesDeRed",
 };
@@ -46,7 +48,7 @@ constexpr v8::EmbedderIdentifiers::Dialect kDialects[] = {
 };
 
 constexpr v8::EmbedderIdentifiers kEmbedderIdentifiers = {
-    kIdentifiers, 10, kDialects, 1, kBuiltinIdentifiers, 1};
+    kIdentifiers, 11, kDialects, 1, kBuiltinIdentifiers, 1};
 
 }  // namespace embedder_identifiers
 

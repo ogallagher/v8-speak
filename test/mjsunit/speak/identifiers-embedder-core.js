@@ -54,7 +54,7 @@ assertEquals('log x', tempranaConReg.log('x'));
   por (const clave en o) claves.pega(clave);
   devuelve [
     reg('a'), log, o[k]('b'), o['reg']('c'), 'reg' en o, 'log' en o,
-    o.propio, claves, Objeto.claves(o), Objeto.leeNombresPropiedadesPropias(o)];
+    o.propio, claves, Objeto.claves(o), Objeto.tenNombresPropiedadesPropias(o)];
 })
 `)(o, 'reg');
   const claves = ['reg', 'advierte', 'propio'];

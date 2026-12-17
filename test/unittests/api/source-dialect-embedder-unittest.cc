@@ -496,7 +496,7 @@ TEST_F(SourceDialectEmbedderTest, Options) {
                                 "__proto__: {codificación: 'heredada'}})"));
   EXPECT_EQ("a", Run(kSpa, "keysOf({a: 1, __proto__: {codificación: 1}})"));
   EXPECT_EQ("de clase",
-            Run(kSpa, "clase Opciones { lee codificación() { devuelve "
+            Run(kSpa, "clase Opciones { ten codificación() { devuelve "
                       "'de clase'; } } encodingOf(nuevo Opciones())"));
 
   // The prototype stays.
@@ -509,9 +509,9 @@ TEST_F(SourceDialectEmbedderTest, Options) {
       "function readTwice(o) { o = convert(o); return o.encoding + o.encoding; "
       "}",
       Owner::kEmbedder);
-  EXPECT_EQ("11", Run(kSpa, "var n = 0; readTwice({lee codificación() { "
+  EXPECT_EQ("11", Run(kSpa, "var n = 0; readTwice({ten codificación() { "
                             "devuelve '' + ++n; }})"));
-  EXPECT_EQ("no", Run(kSpa, "encodingOf({lee codificación() { lanza 'no'; "
+  EXPECT_EQ("no", Run(kSpa, "encodingOf({ten codificación() { lanza 'no'; "
                             "}})"));
 
   // A proxy's target decides what its keys are.

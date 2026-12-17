@@ -66,7 +66,7 @@ TEST(SourceDialectViewTest, ToKey) {
   EXPECT_EQ((SourceDialectView{Kind::kCanonicalName, Core("return")}),
             SourceDialectToKey(spa, OneByte("devuelve")));
   EXPECT_EQ((SourceDialectView{Kind::kCanonicalName, Core("get")}),
-            SourceDialectToKey(spa, OneByte("lee")));
+            SourceDialectToKey(spa, OneByte("ten")));
   // A canonical name the dialect spells differently becomes a custom key.
   EXPECT_EQ((SourceDialectView{Kind::kCustomKey, Core("name")}),
             SourceDialectToKey(spa, OneByte("name")));

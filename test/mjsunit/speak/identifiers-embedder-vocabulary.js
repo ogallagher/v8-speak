@@ -100,6 +100,27 @@ const leeCanonico = evalWithDialect('js-spa', `(o) => o.argv`);
   assertThrows(() => leeArgv(p), TypeError);
 }
 
+// A property can have the spelling of a keyword: js-spa vacío is both void and
+// empty. As for any keyword, it cannot be a binding.
+{
+  const o = {empty: 1};
+  markCore(o);
+  assertEquals(
+      [1, 1, 1, true, undefined, ['vacío'], undefined],
+      evalWithDialect('js-spa', `
+(o) => {
+  const {vacío: v} = o;
+  devuelve [o.vacío, o['vacío'], v, 'vacío' en o, o.empty, Objeto.claves(o),
+            vacío 0];
+}
+`)(o));
+  evalWithDialect('js-spa', `(o) => { o.vacío = 2; }`)(o);
+  assertEquals(2, o.empty);
+  assertThrows(() => evalWithDialect('js-spa', `({vacío}) => 1`), SyntaxError);
+  assertThrows(() => evalWithDialect('js-spa', `const vacío = 1;`),
+               SyntaxError);
+}
+
 // Classes that extend a marked one.
 {
   class Lector {

@@ -480,7 +480,7 @@ assertDialectSyntaxError('js-spa', `clase C { estático prototipo = 1; }`);
   estático de = 'estático';
 },
 clase extiende Error {
-  lee mensaje() { devuelve 'leído'; }
+  ten mensaje() { devuelve 'leído'; }
   pega = 'campo';
 },
 clase { pega() {} estático desde() {} },
@@ -568,7 +568,7 @@ clase extiende Arreglo {
   estático [de] = () => 'estático';
 },
 clase extiende Error {
-  lee [mensaje]() { devuelve 'leído'; }
+  ten [mensaje]() { devuelve 'leído'; }
 },
 clase { [pega]() {} estático [desde]() {} },
 clase extiende Arreglo { [push]() { devuelve 'propio'; } }]
@@ -605,7 +605,7 @@ clase extiende Arreglo { [push]() { devuelve 'propio'; } }]
   // collides where js-eng code reads or lists the core name.
   assertEquals([['constructor', 'push'], 'push', 'propio', 1],
                evalWithDialect('js-spa', `
-(C) => [Objeto.leeNombresPropiedadesPropias(C.prototipo).ordena(),
+(C) => [Objeto.tenNombresPropiedadesPropias(C.prototipo).ordena(),
         C.prototipo.push.nombre, nuevo C().push(), nuevo C().pega(1)]
 `)(Propio));
   assertThrows(() => Object.getOwnPropertyNames(Propio.prototype), TypeError);
@@ -792,7 +792,7 @@ for (const dialect of kSpeakDialects) {
 
 // Prototypes that only their constructors reach are builtin objects too.
 assertEquals([2, 1970, 'function'], evalWithDialect('js-spa', `
-[nuevo Mapa([[1, 2], [3, 4]]).tamaño, nuevo Fecha(0).leeAñoCompletoUTC(),
+[nuevo Mapa([[1, 2], [3, 4]]).tamaño, nuevo Fecha(0).tenAñoCompletoUTC(),
  tipode nuevo Mapa().claves]
 `));
 
@@ -800,7 +800,7 @@ assertEquals([2, 1970, 'function'], evalWithDialect('js-spa', `
 // that called them as that code's dialect sees it on the object, like for-in.
 {
   const ver = evalWithDialect('js-spa', `
-(o) => [Objeto.leeNombresPropiedadesPropias(o), Refleja.clavesPropias(o),
+(o) => [Objeto.tenNombresPropiedadesPropias(o), Refleja.clavesPropias(o),
         Objeto.claves(o), Objeto.entradas(o)]
 `);
   class A { static m = 1; }
@@ -830,7 +830,7 @@ assertEquals([2, 1970, 'function'], evalWithDialect('js-spa', `
 
   // Descriptors are read under the names the caller sees the keys by.
   const descriptores = evalWithDialect('js-spa', `
-(o) => Objeto.leeDescriptoresPropiedadesPropias(o)
+(o) => Objeto.tenDescriptoresPropiedadesPropias(o)
 `)(A);
   assertEquals(['longitud', 'nombre', 'prototipo', 'm'],
                Object.keys(descriptores));
@@ -846,12 +846,12 @@ const datos = {longitud: 1, valor: 2};
 [[f.tienePropiedadPropia('nombre'), f.tienePropiedadPropia('name'),
   Objeto.tienePropia(f, 'longitud'), Objeto.tienePropia(datos, 'longitud'),
   datos.tienePropiedadPropia('length'), datos.propiedadEsEnumerable('valor'),
-  Refleja.lee(f, 'nombre'), Refleja.tiene([], 'longitud'),
+  Refleja.ten(f, 'nombre'), Refleja.tiene([], 'longitud'),
   Refleja.tiene({}, 'aCadena'), Refleja.tiene({}, 'toString'),
-  Objeto.leeDescriptorPropiedadPropia(f, 'nombre').valor,
-  Refleja.leeDescriptorPropiedadPropia(f, 'longitud').valor,
+  Objeto.tenDescriptorPropiedadPropia(f, 'nombre').valor,
+  Refleja.tenDescriptorPropiedadPropia(f, 'longitud').valor,
   Mapa.prototipo.__buscaLector__('tamaño') ===
-      Objeto.leeDescriptorPropiedadPropia(Mapa.prototipo, 'tamaño').lee],
+      Objeto.tenDescriptorPropiedadPropia(Mapa.prototipo, 'tamaño').ten],
  (función () {
    const o = {};
    const arr = [1, 2, 3];
@@ -897,7 +897,7 @@ const datos = {longitud: 1, valor: 2};
 // Builtin boundaries in every tier.
 {
   const usa = evalWithDialect('js-spa', `
-(o, k) => [Refleja.lee(o, k), Refleja.tiene(o, k), o.tienePropiedadPropia(k),
+(o, k) => [Refleja.ten(o, k), Refleja.tiene(o, k), o.tienePropiedadPropia(k),
            Objeto.claves(o), Refleja.clavesPropias(o), Arreglo.desde.nombre]
 `);
   const check = () => {
@@ -1050,9 +1050,9 @@ Promesa.todasAsentadas([Promesa.resuelve(1), Promesa.rechaza(2)])
   const registro = [];
   const manejador = evalWithDialect('js-spa', `
 (registro) => ({
-  lee(objetivo, clave, receptor) {
+  ten(objetivo, clave, receptor) {
     registro.pega(clave);
-    devuelve Refleja.lee(objetivo, clave, receptor);
+    devuelve Refleja.ten(objetivo, clave, receptor);
   },
   pon(objetivo, clave, valor) {
     registro.pega(clave);
@@ -1062,9 +1062,9 @@ Promesa.todasAsentadas([Promesa.resuelve(1), Promesa.rechaza(2)])
     registro.pega(clave);
     devuelve clave en objetivo;
   },
-  leeDescriptorPropiedadPropia(objetivo, clave) {
+  tenDescriptorPropiedadPropia(objetivo, clave) {
     registro.pega(clave);
-    devuelve Refleja.leeDescriptorPropiedadPropia(objetivo, clave);
+    devuelve Refleja.tenDescriptorPropiedadPropia(objetivo, clave);
   },
   clavesPropias(objetivo) { devuelve Refleja.clavesPropias(objetivo); },
 })

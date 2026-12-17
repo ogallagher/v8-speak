@@ -77,7 +77,8 @@ python3 tools/gen-keywords/gen-identifiers-gen-h.py --dump out/x64.debug/d8-spea
 
 Every other dialect's identifier list has one entry per canonical name, in the same order. Canonical names that are also js-eng keywords (`return`, `get`, `with`, ...) take their spellings from the dialect's keyword list and are not repeated. The generator rejects a list unless:
 
-- every spelling is an IdentifierName (any script, in UTF-8), unique within its dialect, and not a keyword of that dialect
+- every spelling is an IdentifierName (any script, in UTF-8), and unique within its dialect
+- no global or pseudokeyword is spelled as a keyword of the dialect. Other names can be, since a property name can be a keyword (`o.if` in js-eng)
 - no spelling equals the canonical name of a different core identifier, since canonical names are also the stored keys
 - the core identifiers that are also pseudokeywords (`arguments`, `eval`, `constructor`, `__proto__`, `assert`) use their pseudokeyword spelling
 
@@ -112,9 +113,9 @@ Resolutions are cached per receiver map, and optimized code (Maglev, TurboFan) u
 
 Builtins that turn strings into property keys, or keys into strings, do so for the code that calls them, in its dialect (the dialect of the script of the topmost JavaScript frame; js-eng without one).
 
-Keys listed by `Object.keys`, `Object.getOwnPropertyNames`, `Object.entries`, `Object.getOwnPropertyDescriptors` and `Reflect.ownKeys` show as for-in shows them: in js-spa, `Objeto.leeNombresPropiedadesPropias([])` is `['longitud']`, and a custom key shows as its name.
+Keys listed by `Object.keys`, `Object.getOwnPropertyNames`, `Object.entries`, `Object.getOwnPropertyDescriptors` and `Reflect.ownKeys` show as for-in shows them: in js-spa, `Objeto.tenNombresPropiedadesPropias([])` is `['longitud']`, and a custom key shows as its name.
 
-Keys passed to `Reflect` and `Object` property methods (`Refleja.lee(f, 'nombre')`, `Objeto.definePropiedad`, `tienePropiedadPropia`, `Objeto.tienePropia`, `propiedadEsEnumerable`, `__buscaLector__`, ...) are resolved on the object like `o[k]`, and `Objeto.desdeEntradas` resolves its keys on the new object like an object literal.
+Keys passed to `Reflect` and `Object` property methods (`Refleja.ten(f, 'nombre')`, `Objeto.definePropiedad`, `tienePropiedadPropia`, `Objeto.tienePropia`, `propiedadEsEnumerable`, `__buscaLector__`, ...) are resolved on the object like `o[k]`, and `Objeto.desdeEntradas` resolves its keys on the new object like an object literal.
 
 The names of builtin functions show in the caller's spelling (`Arreglo.desde.nombre` is `'desde'`). Until the first script in a dialect other than js-eng is compiled, these builtins skip finding their caller.
 
@@ -164,11 +165,13 @@ The generator makes the vocabulary from lists in the embedder's source tree, in 
 python3 tools/gen-keywords/gen-identifiers-gen-h.py --embedder <lists directory> --output <header>
 ```
 
-The header defines `embedder_identifiers::kEmbedderIdentifiers`. The rules for V8's lists apply to the embedder's too, and between the two, the generator rejects:
+The header defines `embedder_identifiers::kEmbedderIdentifiers`. The rules for V8's lists apply to the embedder's too, where wrapper parameters, like globals, cannot be spelled as keywords. Between the two, the generator rejects:
 
 - a canonical name that V8 already lists, since marked objects already use V8's spellings of it
 - a spelling that is already V8's in that dialect, or that is one of V8's canonical names
 - a canonical name that is V8's spelling of another core identifier in some dialect
+
+A property spelled as a keyword follows the usual JavaScript rules for keywords: it needs another name where it would become a binding. Where an embedder spells `empty` as `vacío`, which is `void` in js-spa, code can write `o.vacío` and `{vacío: v} = o`, but not `{vacío} = o`, and imports it as `importa { vacío como v }`.
 
 Spellings are at most 64 bytes of UTF-8. Regenerate the header after updating V8, whose lists may have changed: V8 checks the same rules at registration, and aborts if one is broken.
 

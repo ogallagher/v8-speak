@@ -8,10 +8,10 @@
 # - accurate translations; the shorter synonym when there is a choice
 # - Spanish spelling, with diacritics (año, función, índice)
 # - verbs in the tú imperative, as in the keywords (repite, borra; get and set
-#   are lee and pon)
+#   are ten and pon)
 # - abbreviated where the English is (materializaEnt, máx), and machine types
 #   as Ent, EntP (entero positivo), EntG (entero grande) and Flot, with their
-#   sizes (ArregloEntP8, leeFlot64)
+#   sizes (ArregloEntP8, tenFlot64)
 # - acronyms and math notation kept (JSON, URI, UTC, PI, cos, log10)
 
 # global
@@ -180,12 +180,12 @@ desdeCódigoCar, fromCharCode
 desdePuntoCódigo, fromCodePoint
 desdeEntradas, fromEntries
 redondeaf, fround
-leeLocalesCanónicos, getCanonicalLocales
-leeDescriptorPropiedadPropia, getOwnPropertyDescriptor
-leeDescriptoresPropiedadesPropias, getOwnPropertyDescriptors
-leeNombresPropiedadesPropias, getOwnPropertyNames
-leeSímbolosPropiedadesPropias, getOwnPropertySymbols
-leePrototipoDe, getPrototypeOf
+tenLocalesCanónicos, getCanonicalLocales
+tenDescriptorPropiedadPropia, getOwnPropertyDescriptor
+tenDescriptoresPropiedadesPropias, getOwnPropertyDescriptors
+tenNombresPropiedadesPropias, getOwnPropertyNames
+tenSímbolosPropiedadesPropias, getOwnPropertySymbols
+tenPrototipoDe, getPrototypeOf
 grupo, group
 grupoColapsado, groupCollapsed
 finGrupo, groupEnd
@@ -336,51 +336,51 @@ formatea, format
 formateaRango, formatRange
 formateaRangoAPartes, formatRangeToParts
 formateaAPartes, formatToParts
-leeArg, getArg
-leeEntG64, getBigInt64
-leeEntGP64, getBigUint64
-leeNúmeroColumna, getColumnNumber
-leeDía, getDate
-leeDíaSemana, getDay
-leeNúmeroColumnaEnvolvente, getEnclosingColumnNumber
-leeNúmeroLíneaEnvolvente, getEnclosingLineNumber
-leeOrigenEval, getEvalOrigin
-leeNombreArchivo, getFileName
-leeFlot32, getFloat32
-leeFlot64, getFloat64
-leeAñoCompleto, getFullYear
-leeFunción, getFunction
-leeNombreFunción, getFunctionName
-leeHoras, getHours
-leeEnt16, getInt16
-leeEnt32, getInt32
-leeEnt8, getInt8
-leeNúmeroLínea, getLineNumber
-leeNombreMétodo, getMethodName
-leeMilisegundos, getMilliseconds
-leeMinutos, getMinutes
-leeMes, getMonth
-leePosición, getPosition
-leeÍndicePromesa, getPromiseIndex
-leeHashScript, getScriptHash
-leeNombreScriptOURLFuente, getScriptNameOrSourceURL
-leeSegundos, getSeconds
-leeEste, getThis
-leeHora, getTime
-leeDesfaseZonaHoraria, getTimezoneOffset
-leeNombreTipo, getTypeName
-leeDíaUTC, getUTCDate
-leeDíaSemanaUTC, getUTCDay
-leeAñoCompletoUTC, getUTCFullYear
-leeHorasUTC, getUTCHours
-leeMilisegundosUTC, getUTCMilliseconds
-leeMinutosUTC, getUTCMinutes
-leeMesUTC, getUTCMonth
-leeSegundosUTC, getUTCSeconds
-leeEntP16, getUint16
-leeEntP32, getUint32
-leeEntP8, getUint8
-leeAño, getYear
+tenArg, getArg
+tenEntG64, getBigInt64
+tenEntGP64, getBigUint64
+tenNúmeroColumna, getColumnNumber
+tenDía, getDate
+tenDíaSemana, getDay
+tenNúmeroColumnaEnvolvente, getEnclosingColumnNumber
+tenNúmeroLíneaEnvolvente, getEnclosingLineNumber
+tenOrigenEval, getEvalOrigin
+tenNombreArchivo, getFileName
+tenFlot32, getFloat32
+tenFlot64, getFloat64
+tenAñoCompleto, getFullYear
+tenFunción, getFunction
+tenNombreFunción, getFunctionName
+tenHoras, getHours
+tenEnt16, getInt16
+tenEnt32, getInt32
+tenEnt8, getInt8
+tenNúmeroLínea, getLineNumber
+tenNombreMétodo, getMethodName
+tenMilisegundos, getMilliseconds
+tenMinutos, getMinutes
+tenMes, getMonth
+tenPosición, getPosition
+tenÍndicePromesa, getPromiseIndex
+tenHashScript, getScriptHash
+tenNombreScriptOURLFuente, getScriptNameOrSourceURL
+tenSegundos, getSeconds
+tenEste, getThis
+tenHora, getTime
+tenDesfaseZonaHoraria, getTimezoneOffset
+tenNombreTipo, getTypeName
+tenDíaUTC, getUTCDate
+tenDíaSemanaUTC, getUTCDay
+tenAñoCompletoUTC, getUTCFullYear
+tenHorasUTC, getUTCHours
+tenMilisegundosUTC, getUTCMilliseconds
+tenMinutosUTC, getUTCMinutes
+tenMesUTC, getUTCMonth
+tenSegundosUTC, getUTCSeconds
+tenEntP16, getUint16
+tenEntP32, getUint32
+tenEntP8, getUint8
+tenAño, getYear
 global, global
 amplía, grow
 ampliable, growable

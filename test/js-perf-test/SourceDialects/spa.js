@@ -125,10 +125,10 @@ DefineBenchmarks({
     por (sea i = 0; i < 20; i++) {
       suma += Objeto.claves(datos).longitud + Objeto.entradas(datos).longitud;
       si (datos.tienePropiedadPropia('longitud')) suma++;
-      suma += Refleja.lee(nombrada, 'nombre').longitud;
+      suma += Refleja.ten(nombrada, 'nombre').longitud;
       suma += Objeto.desdeEntradas(listaEntradas).longitud;
       suma += JSON.materializa(textoJSON).valor;
-      suma += Objeto.leeNombresPropiedadesPropias(arreglo).longitud;
+      suma += Objeto.tenNombresPropiedadesPropias(arreglo).longitud;
     }
     sumidero = suma;
   },
