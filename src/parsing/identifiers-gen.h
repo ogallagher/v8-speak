@@ -664,28 +664,28 @@ inline unsigned int JsEngCoreIdentifierHash::Hash(const char* str, size_t len) {
 
   switch (hval) {
     default:
-      hval += asso_values[(unsigned char)str[8]];
+      hval += asso_values[static_cast<unsigned char>(str[8])];
       [[fallthrough]];
     case 8:
     case 7:
     case 6:
-      hval += asso_values[(unsigned char)str[5]];
+      hval += asso_values[static_cast<unsigned char>(str[5])];
       [[fallthrough]];
     case 5:
-      hval += asso_values[(unsigned char)str[4]];
+      hval += asso_values[static_cast<unsigned char>(str[4])];
       [[fallthrough]];
     case 4:
     case 3:
-      hval += asso_values[(unsigned char)str[2]];
+      hval += asso_values[static_cast<unsigned char>(str[2])];
       [[fallthrough]];
     case 2:
-      hval += asso_values[(unsigned char)str[1]];
+      hval += asso_values[static_cast<unsigned char>(str[1])];
       [[fallthrough]];
     case 1:
-      hval += asso_values[(unsigned char)str[0]];
+      hval += asso_values[static_cast<unsigned char>(str[0])];
       break;
   }
-  return hval + asso_values[(unsigned char)str[len - 1]];
+  return hval + asso_values[static_cast<unsigned char>(str[len - 1])];
 }
 
 static const unsigned char kJsEngCoreIdentifierTableLengths[] = {
@@ -2867,27 +2867,27 @@ inline unsigned int JsSpaCoreIdentifierHash::Hash(const char* str, size_t len) {
 
   switch (hval) {
     default:
-      hval += asso_values[(unsigned char)str[9]];
+      hval += asso_values[static_cast<unsigned char>(str[9])];
       [[fallthrough]];
     case 9:
     case 8:
     case 7:
     case 6:
     case 5:
-      hval += asso_values[(unsigned char)str[4]];
+      hval += asso_values[static_cast<unsigned char>(str[4])];
       [[fallthrough]];
     case 4:
-      hval += asso_values[(unsigned char)str[3]];
+      hval += asso_values[static_cast<unsigned char>(str[3])];
       [[fallthrough]];
     case 3:
-      hval += asso_values[(unsigned char)str[2]];
+      hval += asso_values[static_cast<unsigned char>(str[2])];
       [[fallthrough]];
     case 2:
     case 1:
-      hval += asso_values[(unsigned char)str[0]];
+      hval += asso_values[static_cast<unsigned char>(str[0])];
       break;
   }
-  return hval + asso_values[(unsigned char)str[len - 1]];
+  return hval + asso_values[static_cast<unsigned char>(str[len - 1])];
 }
 
 static const unsigned char kJsSpaCoreIdentifierTableLengths[] = {

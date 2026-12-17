@@ -41,6 +41,7 @@ from common import (
   c_string_literal,
   call_with_input,
   clang_format,
+  normalize_gperf_output,
   read_entries,
   repo_root_from_script,
   script_relpath,
@@ -364,7 +365,7 @@ def generate_hash_class(prefix, words):
       f"struct {entry_name} {{ const char* name; CoreIdentifierIndex index; }};",
       "%%",
   ] + [f"{word}, {index}" for index, word in enumerate(words)] + ["%%", ""])
-  out = call_with_input(["gperf", "-m10"], gperf_input)
+  out = normalize_gperf_output(call_with_input(["gperf", "-m10"], gperf_input))
 
   # Make the output valid C++17 that compiles without warnings in V8.
   out = re.sub(r"^#\s*line .*$\n", "", out, flags=re.MULTILINE)
@@ -374,8 +375,6 @@ def generate_hash_class(prefix, words):
                r":?.*?\*/\n", "", out, flags=re.MULTILINE)
   out = re.sub(r"^#if !\(\(' ' == 32\).*?^#endif\n", "", out,
                flags=re.MULTILINE | re.DOTALL)
-  out = re.sub(r"\bregister\s+", "", out)
-  out = out.replace("unsigned int len", "size_t len")
   out = out.replace("/*FALLTHROUGH*/", "[[fallthrough]];")
   out = out.replace("unsigned int hval = len;",
                     "unsigned int hval = static_cast<unsigned int>(len);")

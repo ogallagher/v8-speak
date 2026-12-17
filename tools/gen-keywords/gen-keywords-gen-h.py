@@ -5,19 +5,19 @@
 
 import argparse
 import math
-import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 
-from common import c_string_literal
-from common import clang_format
-from common import read_entries
-from common import repo_root_from_script
-from common import script_relpath
-from common import wrap_header
-
+from common import (
+  c_string_literal,
+  clang_format,
+  normalize_gperf_output,
+  read_entries,
+  repo_root_from_script,
+  script_relpath,
+  wrap_header,
+)
 
 DIALECT_CONFIG = {
     "js-eng": {
@@ -182,7 +182,8 @@ def trim_character_set_warning(out):
 def generate_js_eng(root_dir, config):
   out = subprocess.check_output(["gperf", "-m100", config["input_path"]],
                                 cwd=root_dir)
-  out = change_sizet_to_int(out.decode("utf-8"))
+  out = normalize_gperf_output(out.decode("utf-8"))
+  out = change_sizet_to_int(out)
   out = drop_line_directives(out)
   out = trim_and_dcheck_char_table(out)
   out = use_isinrange(out)

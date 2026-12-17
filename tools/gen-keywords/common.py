@@ -3,6 +3,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -25,6 +26,30 @@ def call_with_input(cmd, input_string=""):
   if retcode != 0:
     raise subprocess.CalledProcessError(retcode, cmd)
   return stdout.decode("utf-8")
+
+
+def normalize_gperf_output(out):
+  """Converts C++ output of gperf 3.0 or 3.3 to the form of
+  gperf 3.1, so that the generated code does not depend on the version."""
+  # gperf 3.0.
+  out = re.sub(r"\bregister\s+", "", out)
+  out = re.sub(r"\bunsigned int len\b", "size_t len", out)
+  out = re.sub(r"\(unsigned char\)(str\[[^\]]+\])",
+               r"static_cast<unsigned char>(\1)", out)
+  out = out.replace("<bug-gnu-gperf@gnu.org>", "<bug-gperf@gnu.org>")
+  # Apple's gperf records the full path of its binary.
+  out = re.sub(r"^(/\* Command-line: )\S*/gperf ", r"\1gperf ", out,
+               flags=re.MULTILINE)
+
+  # gperf 3.3. Its fallthrough attributes precede the /*FALLTHROUGH*/ comments
+  # that all versions have.
+  out = re.sub(r"\breturn static_cast<struct \w+ \*> \(0\);", "return 0;", out)
+  return re.sub(
+      r"^#if \(defined __cplusplus .*\n"
+      r"\s*\[\[fallthrough\]\];\n"
+      r"#elif .*\n"
+      r"\s*__attribute__ \(\(__fallthrough__\)\);\n"
+      r"#endif\n", "", out, flags=re.MULTILINE)
 
 
 def read_entries(input_path):
