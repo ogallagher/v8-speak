@@ -54,7 +54,11 @@ def c_string_literal(text):
 
 
 def clang_format(root_dir, text):
+  """Formats with the depot_tools clang-format script. Returns |text| as is if
+  the script is missing, as in embedders that vendor V8 without depot_tools."""
   clang_format_path = root_dir / "third_party/depot_tools/clang-format"
+  if not clang_format_path.exists():
+    return text
   try:
     return call_with_input([str(clang_format_path)], text)
   except subprocess.CalledProcessError:
