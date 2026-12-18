@@ -525,7 +525,7 @@ signoMoneda, currencySign
 estiloFecha, dateStyle
 día, day
 periodoDía, dayPeriod
-dirección, direction
+sentido, direction
 hecho, done
 enumerable, enumerable
 era, era

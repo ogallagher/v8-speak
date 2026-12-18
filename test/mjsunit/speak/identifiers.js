@@ -1024,7 +1024,7 @@ Promesa.todasAsentadas([Promesa.resuelve(1), Promesa.rechaza(2)])
     parte.tipo, parte.valor,
     segmento.segmenta, segmento.índice, segmento.entrada,
     tipode revocable.proxy, tipode revocable.revoca,
-    nuevo Intl.Local('en').infoTexto.dirección, semana.primerDía,
+    nuevo Intl.Local('en').infoTexto.sentido, semana.primerDía,
     nuevo ErrorAgregado([1]).errores,
     exportaciones[0].nombre, exportaciones[0].categoría,
     espera.asinc, espera.valor];
