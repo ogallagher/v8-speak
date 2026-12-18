@@ -110,6 +110,19 @@ class V8_EXPORT V8 {
    */
   static void SetEmbedderIdentifiers(const EmbedderIdentifiers* identifiers);
 
+  /**
+   * Returns the dialect that the --source-dialect flag selects now for user
+   * JavaScript without a sourceDialect magic comment, named as the magic
+   * comment spells it: "js-eng" unless the flag is given. A ScriptOrigin's
+   * default_source_dialect takes its place for one compile, which this does
+   * not reflect. An embedder's REPL, for example, can use it to show the
+   * dialect that lines are parsed in.
+   *
+   * Call it after V8::Initialize(), which validates the flag. The string is
+   * static.
+   */
+  static const char* GetDefaultSourceDialect();
+
   /** Get the version string. */
   static const char* GetVersion();
 

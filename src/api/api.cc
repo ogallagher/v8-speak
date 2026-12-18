@@ -800,6 +800,10 @@ void V8::SetEmbedderIdentifiers(const EmbedderIdentifiers* identifiers) {
   i::V8::SetEmbedderIdentifiers(identifiers);
 }
 
+const char* V8::GetDefaultSourceDialect() {
+  return i::SourceDialectName(i::DefaultSourceDialect());
+}
+
 void V8::SetFlagsFromString(const char* str) {
   SetFlagsFromString(str, strlen(str));
 }

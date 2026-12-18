@@ -20,7 +20,7 @@
 
 // These macros define the version number of v8-speak itself.
 #define V8_SPEAK_MAJOR_VERSION 0
-#define V8_SPEAK_MINOR_VERSION 4
+#define V8_SPEAK_MINOR_VERSION 5
 #define V8_SPEAK_PATCH_LEVEL 0
 
 #endif  // V8_INCLUDE_VERSION_H_
