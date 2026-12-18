@@ -91,7 +91,9 @@ class FuncNameInferrer {
     if (IsOpen() && !funcs_to_infer_.empty()) funcs_to_infer_.pop_back();
   }
 
-  void RemoveAsyncKeywordFromEnd();
+  // Removes |async_name|, the async keyword of an async arrow head as written
+  // (js-spa "asinc"), which was pushed as a variable name.
+  void RemoveAsyncKeywordFromEnd(const AstRawString* async_name);
 
   // Infers a function name and leaves names collection state.
   void Infer() {

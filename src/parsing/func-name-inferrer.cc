@@ -37,10 +37,11 @@ void FuncNameInferrer::PushVariableName(const AstRawString* name) {
   }
 }
 
-void FuncNameInferrer::RemoveAsyncKeywordFromEnd() {
+void FuncNameInferrer::RemoveAsyncKeywordFromEnd(
+    const AstRawString* async_name) {
   if (IsOpen()) {
     CHECK_GT(names_stack_.size(), 0);
-    CHECK(names_stack_.back().name()->IsOneByteEqualTo("async"));
+    CHECK_EQ(names_stack_.back().name(), async_name);
     names_stack_.pop_back();
   }
 }

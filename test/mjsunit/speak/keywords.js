@@ -171,6 +171,17 @@ ${_function} caughtThrow() {
 caughtThrow();
 `,
   },
+  {
+    // Async arrows, whose names are inferred from their bindings.
+    expected: 'function function function',
+    dialects: ['js-eng', 'js-spa'],
+    template: `
+${_const} none = ${_async} () => 1;
+${_const} one = ${_async} (x) => x;
+${_const} bare = ${_async} x => x;
+${_typeof} none + ' ' + ${_typeof} one + ' ' + ${_typeof} bare;
+`,
+  },
 ]);
 
 assertDialectSyntaxErrors([

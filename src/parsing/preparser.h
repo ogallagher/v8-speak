@@ -832,7 +832,7 @@ class PreParserFuncNameInferrer {
   PreParserFuncNameInferrer(const PreParserFuncNameInferrer&) = delete;
   PreParserFuncNameInferrer& operator=(const PreParserFuncNameInferrer&) =
       delete;
-  void RemoveAsyncKeywordFromEnd() const {}
+  void RemoveAsyncKeywordFromEnd(const PreParserIdentifier&) const {}
   void Infer() const {}
   void RemoveLastFunction() const {}
 

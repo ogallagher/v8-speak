@@ -3655,7 +3655,10 @@ ParserBase<Impl>::ParseLeftHandSideContinuation(ExpressionT result) {
                   scanner()->current_token() == Token::ASYNC &&
                   !scanner()->HasLineTerminatorBeforeNext() &&
                   !scanner()->literal_contains_escapes())) {
-    DCHECK(impl()->IsAsync(impl()->AsIdentifier(result)));
+    // result is the async keyword as written; IsAsync knows its js-eng
+    // spelling only.
+    DCHECK_IMPLIES(scanner()->source_dialect() == SourceDialect::kJsEng,
+                   impl()->IsAsync(impl()->AsIdentifier(result)));
     int pos = position();
 
     ArrowHeadParsingScope maybe_arrow(impl(),
@@ -3666,7 +3669,7 @@ ParserBase<Impl>::ParseLeftHandSideContinuation(ExpressionT result) {
     bool has_spread;
     ParseArguments(&args, &has_spread, kMaybeArrowHead);
     if (V8_LIKELY(peek() == Token::ARROW)) {
-      fni_.RemoveAsyncKeywordFromEnd();
+      fni_.RemoveAsyncKeywordFromEnd(impl()->AsIdentifier(result));
       next_arrow_function_info_.scope = maybe_arrow.ValidateAndCreateScope();
       scope_snapshot.Reparent(next_arrow_function_info_.scope);
       // async () => ...
